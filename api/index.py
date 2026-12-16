@@ -1004,7 +1004,7 @@ CARD = """{% macro card(p) %}
   <div class="meta"><b>&#10004; Verified Product</b> &middot; {{ p.category }}</div>
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
   <div class="meta" style="color:#6a1b9a;font-weight:700">&#8617;&#65039; 3 Day (72h) Return or Replacement</div>
-  {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% elif addr %}<div class="addr">&#128205; {{ addr }}</div>{% endif %}
+  {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% endif %}
   <div class="acts">
    {% if p.status=='available' %}
    <button class="btn cart" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-img="{{ p.imgs[0] if p.imgs else '' }}" onclick="addToCart(this)">+ Add to Cart</button>
@@ -1195,7 +1195,6 @@ PRODUCT = CARD + """
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
   <div class="meta" style="color:#6a1b9a;font-weight:700">&#8617;&#65039; 3 Day (72h) Return or Replacement</div>
   {% if p.desc %}<p style="margin-top:10px;font-size:14px;color:#555;line-height:1.6">{{ p.desc }}</p>{% endif %}
-  <div class="addr3" style="margin-top:12px;font-size:13px;color:#888">&#128205; {{ addr }}</div>
   {% if store %}
   <div style="margin-top:12px;border:1.5px solid #ffb300;background:#fff8e1;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.75;color:#4e342e">
    <div style="font-size:14.5px">&#127978; <b>{{ store.name }}</b> ka Product</div>
