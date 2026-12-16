@@ -1661,7 +1661,8 @@ function showForm(){
   const v = a || {};
   document.getElementById('a_name').value = v.name || dn || '';
   document.getElementById('a_phone').value = v.phone || dp || '';
-  document.getElementById('a_flat').value = v.flat || '';
+  const flatv = v.flat || '';
+  document.getElementById('a_flat').value = flatv.indexOf(', India') > -1 ? '' : flatv;
   document.getElementById('a_area').value = v.area || '';
   document.getElementById('a_pin').value = v.pin || '';
   document.getElementById('a_post').value = v.post || '';
@@ -1791,6 +1792,8 @@ function useGps(){
     fetch('/reverse?lat=' + gpsLat + '&lon=' + gpsLng).then(r=>r.json()).then(function(j){
       if(j.ok){
         if(j.area) document.getElementById('a_area').value = j.area;
+        const fv = document.getElementById('a_flat').value;
+        if(fv.indexOf(', India') > -1) document.getElementById('a_flat').value = '';
         if(j.pin) document.getElementById('a_pin').value = j.pin;
         if(j.post) document.getElementById('a_post').value = j.post;
         if(j.district) document.getElementById('a_dist').value = j.district;
