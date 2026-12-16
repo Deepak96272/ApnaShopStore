@@ -867,7 +867,7 @@ DRAWER = """<div class="overlay" id="ov" onclick="this.classList.remove('open');
   <button class="dclose" onclick="document.getElementById('dr').classList.remove('open');document.getElementById('ov').classList.remove('open')" aria-label="band karo">&#10005;</button>
  </div>
  <a href="/">&#127968; Home</a>
- <a href="/orders">&#128202; Dashboard</a>
+ <a href="/orders">&#128202; My Orders</a>
  <a href="/cart">&#128722; Cart <span class="cbadge">0</span></a>
  <a href="/wishlist">&#9825; Wishlist</a>
  <a href="/profile">&#128100; Manage Profile</a>
@@ -1292,6 +1292,9 @@ ADMIN = """
  <div style="margin-top:10px">
   <a class="btn2" href="/admin/orders" style="text-decoration:none;display:inline-block;margin-top:0;background:#ef6c00">&#128230; User Orders — Status Update Karo &#8594;</a>
  </div>
+ <div style="margin-top:10px">
+  <a class="btn2" href="/admin/track" style="text-decoration:none;display:inline-block;margin-top:0;background:#37474f">&#128269; Order Tracking — Order ID se Pura Order Data Nikalo &#8594;</a>
+ </div>
 
  <div class="stats">
    <div class="sc"><div class="n">{{ s_total }}</div><div class="l">TOTAL PRODUCTS</div></div>
@@ -1708,7 +1711,7 @@ function verifyOtp(){
     if(payType === 'cart'){ writeCart([]); paintBadge(); }
     const eta = new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB');
     document.getElementById('doneTxt').innerHTML =
-      'Order ID: <b>#' + esc(String(j.oid || '').slice(0, 8)) + '</b><br>' +
+      'Order ID: <b>#' + esc(String(j.oid12 || '').slice(0, 12) || String(j.oid || '').slice(0, 8)) + '</b><br>' +
       'Payment: <b>Cash on Delivery</b><br>Total: <b>&#8377;' + (paySub + 40) + '</b>';
     document.getElementById('doneEta').innerHTML = '&#128230; Delivery by <b>' + eta + '</b> &#8212; order ke5 din ke andar';
     document.getElementById('doneDate').textContent = new Date().toLocaleDateString('en-GB');
@@ -2625,7 +2628,7 @@ def r_admin_orders():
             a = o.get("address") or {}
             orders.append({
                 "rid": str(o.get("id") or o.get("_id")),
-                "oid": str(o.get("id") or "")[:8],
+                "oid": (str(o.get("oid12") or "") or str(o.get("id") or "")[:8]),
                 "date": date_s,
                 "uname": o.get("uname") or u.get("name") or "—",
                 "uemail": o.get("uemail") or u.get("email") or "—",
@@ -2930,21 +2933,45 @@ def r_otp_verify():
         a = o.get("address") or {}
         items = o.get("items") or []
         stores = []
+        oid12 = ""
         try:
             pids = [str(it.get("pid") or "") for it in items if it.get("pid")]
+            pmap = {}
             if pids:
-                for pr in d.products.find({"id": {"$in": pids}}, {"store_id": 1}):
+                for pr in d.products.find({"id": {"$in": pids}}):
+                    pmap[str(pr.get("id") or "")] = pr
                     sid = str(pr.get("store_id") or "")
                     if sid and sid not in stores:
                         stores.append(sid)
+            smap = {}
+            sids = {str(pr.get("store_id") or "") for pr in pmap.values() if pr.get("store_id")}
+            if sids:
+                smap = {x["_id"]: x for x in d.stores.find({"_id": {"$in": list(sids)}})}
+            for it in items:
+                pr = pmap.get(str(it.get("pid") or ""))
+                if pr is None:
+                    it["seller"] = {"n": SHOP, "p": WA_PRETTY, "a": ADDR, "o": ""}
+                    continue
+                sd = smap.get(str(pr.get("store_id") or ""))
+                if sd:
+                    it["seller"] = {"n": sd.get("name", ""), "p": sd.get("phone", ""),
+                                    "a": sd.get("address", ""), "o": sd.get("owner", "")}
+                else:
+                    it["seller"] = {"n": SHOP, "p": WA_PRETTY, "a": ADDR, "o": ""}
+            for _ in range(10):
+                oid12 = str(secrets.randbelow(900000000000) + 100000000000)
+                if not d.orders.find_one({"oid12": oid12}, {"_id": 1}):
+                    break
         except Exception:
-            stores = []
+            if not oid12:
+                oid12 = str(secrets.randbelow(900000000000) + 100000000000)
         doc = {"id": uuid.uuid4().hex, "uid": uid,
                "uname": u.get("name", ""), "uemail": o.get("email", ""),
                "phone": re.sub(r"\D", "", a.get("phone", ""))[:12],
                "name": a.get("name", ""), "address": a,
                "items": items,
                "stores": stores,
+               "oid12": oid12,
                "subtotal": int(o.get("subtotal") or 0),
                "delivery": int(o.get("delivery") or DELIVERY_FEE),
                "total": int(o.get("total") or 0),
@@ -2953,7 +2980,7 @@ def r_otp_verify():
                "created_at": now}
         d.orders.insert_one(doc)
         d.otps.delete_one({"id": otp_id})
-        return {"ok": True, "oid": doc["id"]}
+        return {"ok": True, "oid": doc["id"], "oid12": oid12}
     except Exception as e:
         print("otp_verify:", repr(e))
         return {"ok": False, "err": "Server busy — thodi der baad try karo"}
@@ -3116,7 +3143,7 @@ def r_order_detail(oid):
     else:
         addr_s = str(ad)
     sub_v = o.get("subtotal")
-    v = {"oid": str(o.get("id") or o.get("_id") or "")[:8],
+    v = {"oid": (str(o.get("oid12") or "") or str(o.get("id") or o.get("_id") or "")[:8]),
          "date": created.strftime("%d %b %Y"),
          "status": cur, "prods": prods,
          "subtotal": int(sub_v) if sub_v is not None else None,
@@ -3164,7 +3191,7 @@ PROFILE = """
   <p style="color:#666;font-size:14px;margin:8px 0">{{ addr_text or 'Abhi koi address save nahi — Address Badlo se add karo' }}</p>
   <button class="btn2 ghost" onclick="openAddr(null)">Change Address</button>
   <hr style="margin:18px 0;border:none;border-top:1px solid #eee">
-  <a href="/orders" style="display:block;padding:10px 0;color:#2563eb;font-weight:bold;text-decoration:none">&#128230; My Orders / Dashboard</a>
+  <a href="/orders" style="display:block;padding:10px 0;color:#2563eb;font-weight:bold;text-decoration:none">&#128230; My Orders</a>
   <a href="/logout" style="display:block;padding:10px 0;color:#c62828;font-weight:bold;text-decoration:none">&#128682; Logout</a>
  </div>
 </div>
@@ -3304,7 +3331,7 @@ def r_orders():
                 it2.setdefault("img", "")
                 enriched.append(it2)
             orders.append({
-                "oid": str(o.get("id") or "")[:8],
+                "oid": (str(o.get("oid12") or "") or str(o.get("id") or "")[:8]),
                 "oid_full": str(o.get("id") or o.get("_id") or ""),
                 "date": date_s,
                 "prods": enriched,
@@ -3772,7 +3799,7 @@ def r_store_orders():
                 items = [it for it in items if str(it.get("pid") or "") in own_pids]
             orders.append({
                 "rid": str(o.get("id") or o.get("_id")),
-                "oid": str(o.get("id") or "")[:8],
+                "oid": (str(o.get("oid12") or "") or str(o.get("id") or "")[:8]),
                 "date": date_s,
                 "uname": o.get("uname") or "—",
                 "uemail": o.get("uemail") or "—",
@@ -3871,6 +3898,173 @@ def r_admin_stores():
     except Exception as e:
         print("admin_stores:", repr(e))
         return redirect("/admin?err=" + re.sub(r"\s+", "+", "Stores load nahi hue"))
+
+
+
+# ============================================================ ORDER TRACKING (admin)
+ATRACK = """
+<div class="wrap" style="padding-top:20px;padding-bottom:60px">
+ <div class="flash">{% if aok %}&#9989; {{ aok }} &nbsp;|&nbsp; {% endif %}{% if err %}<span style="color:#c62828">&#9888; {{ err }}</span> &nbsp;|&nbsp; {% endif %}<a href="/admin" style="color:#1565c0;font-weight:bold">&#8592; Dashboard</a> &nbsp; <a href="/admin/orders" style="color:#1565c0">All Orders</a> &nbsp; <a href="/" style="color:#1565c0">View Site</a></div>
+
+ <h2 style="font-size:19px;margin:14px 0 4px">&#128269; Order Tracking</h2>
+ <p style="color:#666;font-size:13.5px;margin-bottom:14px">Customer ko jo <b>12-digit Order ID</b> mili hai (order confirm waqt + order detail page par), wo yahan daalo — <b>pura order data</b> mil jayega: kisne order kiya, kya-kya manga, kitne ka, <b>kaun sa seller/store</b>, address, status sab kuch. (Purane orders me order ki ID wahan se copy karo jo pehle dikhti thi.)</p>
+
+ <div class="form" style="max-width:560px">
+  <form method="get" action="/admin/track" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+   <div class="f" style="flex:1;min-width:220px">
+    <label>Order ID (12-digit)</label>
+    <input type="text" name="q" value="{{ q }}" placeholder="jaise: 482917365024" inputmode="numeric" autocomplete="off" style="letter-spacing:2px;font-size:18px">
+   </div>
+   <button class="btn2" type="submit" style="margin-top:0">&#128269; Track Karo</button>
+  </form>
+ </div>
+
+ {% if v %}
+ <div style="background:#fff;border-radius:14px;padding:18px;margin-top:20px;box-shadow:0 2px 10px rgba(0,0,0,.08)">
+  <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #eee;padding-bottom:12px">
+   <div>
+    <div style="font-size:12px;color:#888">ORDER ID</div>
+    <div style="font-size:26px;font-weight:bold;letter-spacing:2px">{{ v.oid }}</div>
+   </div>
+   <span class="ostep" style="background:{{ v.chip_bg }};padding:7px 14px;border-radius:14px;font-weight:bold">{{ v.status_label }}</span>
+  </div>
+  <div style="display:flex;gap:26px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:#444">
+   <div>&#128197; Placed: <b>{{ v.date }}</b></div>
+   <div>&#128176; Payment: <b>{{ v.payment }}</b></div>
+   <div>&#128230; Timeline: <b>{{ v.tl }}</b></div>
+  </div>
+
+  <div style="margin-top:14px;background:#f7f7fb;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.8">
+   <b style="font-size:15px">&#128100; KISNE ORDER KIYA</b><br>
+   {{ v.uname }} &nbsp;&#128222; <b>{{ v.phone }}</b> &nbsp;|&nbsp; &#128231; {{ v.uemail }}<br>
+   &#128205; {{ v.addr }}
+  </div>
+
+  <div style="margin-top:14px">
+   <b style="font-size:15px">&#128722; ITEMS + SELLER ({{ v.its|length }})</b>
+   {% for it in v.its %}
+   <div style="display:flex;gap:12px;align-items:flex-start;border:1px solid #eee;border-radius:10px;padding:10px 12px;margin-top:10px">
+    {% if it.img %}<img src="{{ it.img }}" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none" alt="">
+    {% else %}<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none">&#128722;</div>{% endif %}
+    <div style="flex:1;min-width:0">
+     <b>{{ it.name }}</b> &nbsp;&#8377;{{ it.price }} &times; {{ it.qty }} = <b>&#8377;{{ it.price * it.qty }}</b>
+     <div style="margin-top:6px;background:#fff8e1;border:1.5px solid #ffb300;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.7">
+      &#127978; Seller: <b>{{ it.seller.n }}</b>{% if it.seller.o %} &nbsp;({{ it.seller.o }}){% endif %}<br>
+      &#128222; <a href="tel:{{ it.seller.p }}" style="color:#1565c0;font-weight:bold">{{ it.seller.p or "—" }}</a><br>
+      &#128205; {{ it.seller.a }}
+     </div>
+    </div>
+   </div>
+   {% endfor %}
+  </div>
+
+  <div style="margin-top:14px;background:#eef4ff;border-radius:10px;padding:12px 14px;font-size:14.5px">
+   Items &#8377;{{ v.subtotal }} + Delivery &#8377;{{ v.delivery }} = <b style="font-size:17px">TOTAL &#8377;{{ v.total }}</b>
+  </div>
+
+  <form method="post" action="/admin/orderstatus" style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
+   <input type="hidden" name="id" value="{{ v.rid }}">
+   <select name="status" style="padding:9px 11px;border-radius:8px;border:1.5px solid #ddd;font-family:inherit;font-size:14px">
+    <option value="confirmed" {{ 'selected' if v.status=='confirmed' else '' }}>&#9989; Order Confirmed</option>
+    <option value="shipped" {{ 'selected' if v.status=='shipped' else '' }}>&#128666; Shipped</option>
+    <option value="out" {{ 'selected' if v.status=='out' else '' }}>&#128665; Out For Delivery</option>
+    <option value="delivered" {{ 'selected' if v.status=='delivered' else '' }}>&#128230; Delivered</option>
+   </select>
+   <button type="submit" style="background:#1565c0;color:#fff;padding:10px 18px;border:0;border-radius:8px;font-weight:bold;cursor:pointer;font-family:inherit">Status Update &#10003;</button>
+  </form>
+ </div>
+ {% endif %}
+</div>
+"""
+
+
+@app.get("/admin/track")
+def r_admin_track():
+    if not admin_logged():
+        return redirect("/admin")
+    qraw = (request.args.get("q") or "").strip()
+    order = None
+    err = ""
+    if qraw:
+        try:
+            d = db()
+            digits = re.sub(r"\D", "", qraw)
+            if len(digits) == 12:
+                order = d.orders.find_one({"oid12": digits})
+            if not order:
+                key = re.sub(r"[^0-9a-fA-F]", "", qraw).lower()
+                if len(key) >= 6:
+                    order = d.orders.find_one({"id": {"$regex": "^" + re.escape(key)}})
+            if not order:
+                err = "'" + qraw[:20] + "' se koi order nahi mili — 12-digit Order ID daalo"
+        except Exception as e:
+            print("track:", repr(e))
+            err = "Search fail — thodi der baad try karo"
+    v = None
+    if order:
+        try:
+            d = db()
+            st = str(order.get("status") or "confirmed")
+            if st == "placed":
+                st = "confirmed"
+            labels = {"confirmed": "&#9989; Order Confirmed", "shipped": "&#128666; Shipped",
+                      "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered"}
+            tl = [t.get("s", "") for t in (order.get("timeline") or []) if isinstance(t, dict)]
+            tl_s = " &#8594; ".join(tl) if tl else "confirmed"
+            created = order.get("created_at")
+            try:
+                date_s = created.strftime("%d %b %Y, %I:%M %p")
+            except Exception:
+                date_s = "—"
+            a = order.get("address") or {}
+            addr_s = ", ".join(str(x) for x in
+                               (a.get("name"), a.get("phone"), a.get("flat"), a.get("post"),
+                                a.get("pin"), a.get("district"), a.get("state")) if x)
+            # items + seller (snapshot first, warna live join, warna main shop)
+            pids = [str(it.get("pid") or "") for it in (order.get("items") or []) if it.get("pid")]
+            pmap = {}
+            if pids:
+                for pr in d.products.find({"id": {"$in": pids}}):
+                    pmap[str(pr.get("id") or "")] = pr
+            sids = {str(pr.get("store_id") or "") for pr in pmap.values() if pr.get("store_id")}
+            smap = {}
+            if sids:
+                smap = {x["_id"]: x for x in d.stores.find({"_id": {"$in": list(sids)}})}
+            items = []
+            for it in (order.get("items") or []):
+                sel = it.get("seller")
+                if not isinstance(sel, dict) or not sel.get("n"):
+                    pr = pmap.get(str(it.get("pid") or ""))
+                    sd = smap.get(str((pr or {}).get("store_id") or ""))
+                    if sd:
+                        sel = {"n": sd.get("name", ""), "p": sd.get("phone", ""),
+                               "a": sd.get("address", ""), "o": sd.get("owner", "")}
+                    else:
+                        sel = {"n": SHOP, "p": WA_PRETTY, "a": ADDR, "o": ""}
+                img = str(it.get("img") or "")
+                items.append({"name": it.get("name", ""), "price": int(it.get("price") or 0),
+                              "qty": int(it.get("qty") or 1),
+                              "img": img if img.startswith(("data:image/", "http")) else "",
+                              "seller": sel})
+            v = {"oid": str(order.get("oid12") or order.get("id") or "")[:12],
+                 "rid": str(order.get("id") or order.get("_id")),
+                 "date": date_s, "status": st, "status_label": labels.get(st, st),
+                 "chip_bg": "#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd",
+                 "tl": tl_s, "uname": order.get("uname") or "—",
+                 "uemail": order.get("uemail") or "—",
+                 "phone": order.get("phone") or a.get("phone") or "—",
+                 "addr": addr_s, "its": items,
+                 "subtotal": order.get("subtotal"), "delivery": order.get("delivery"),
+                 "total": int(order.get("total") or 0),
+                 "payment": "&#128176; Cash on Delivery" if str(order.get("payment") or "cod").lower() == "cod" else str(order.get("payment") or "—")}
+        except Exception as e:
+            print("track_view:", repr(e))
+            err = "Order data load nahi hua — try again"
+            v = None
+    html = render_template_string(
+        chrome(ADMIN_CSS + ATRACK, title="Order Tracking", user=current_user()),
+        q=qraw, v=v, err=err, aok=(request.args.get("ok") or ""))
+    return html
 
 
 if __name__ == "__main__":
