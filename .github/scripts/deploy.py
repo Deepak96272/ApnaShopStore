@@ -18,7 +18,7 @@ def api(method, path, body=None):
             return e.code, {"raw": e.read().decode()[:400]}
 
 files = {n: open(n).read() for n in ["api/index.py", "requirements.txt", "vercel.json"]}
-payload = {"name": "apnashopstore",
+payload = {"name": "harsh-electric-watch-house",
            "files": [{"file": n, "data": base64.b64encode(c.encode()).decode(),
                       "encoding": "base64"} for n, c in files.items()],
            "projectSettings": {"framework": None}, "target": "production"}
