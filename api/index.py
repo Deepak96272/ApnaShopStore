@@ -1210,7 +1210,7 @@ PRODUCT = CARD + """
  <button class="btn wa" disabled>Buy Now</button>
 </div>
 {% endif %}
-<div class="lightbox" id="lb" onclick="this.classList.remove('open')"><img id="lbimg" src=""></div>
+<div class="lightbox" id="lb" onclick="closeLb()"><img id="lbimg" src=""></div>
 """
 
 # ============================================================ MY ORDERS
@@ -1902,7 +1902,9 @@ function renderDeliver(){
   el.textContent = a.name + ', ' + a.flat + ', ' + a.post + ' — Pin ' + a.pin + ', ' + a.district + ', ' + a.state +
     (a.lat ? ' (GPS: ' + a.lat + ',' + a.lng + ')' : '');
 }
-function openLb(src){ const lb = document.getElementById('lb'); if(!lb) return; document.getElementById('lbimg').src = src; lb.classList.add('open'); }
+function openLb(src){ const lb = document.getElementById('lb'); if(!lb) return; document.getElementById('lbimg').src = src; if(!lb.classList.contains('open')){ try{ history.pushState({lb:1}, ''); }catch(e){} } lb.classList.add('open'); }
+function closeLb(){ const lb = document.getElementById('lb'); if(!lb || !lb.classList.contains('open')) return; if(history.state && history.state.lb){ history.back(); } else { lb.classList.remove('open'); } }
+window.addEventListener('popstate', function(){ const lb = document.getElementById('lb'); if(lb && lb.classList.contains('open')) lb.classList.remove('open'); });
 function pickP(el){
   const main = document.getElementById('pmain'); if(!main) return;
   main.src = el.src;
