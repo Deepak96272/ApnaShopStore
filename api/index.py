@@ -898,7 +898,7 @@ DRAWER = """<div class="overlay" id="ov" onclick="this.classList.remove('open');
 FOOT = """<footer class="foot"><div class="wrap">
  <div class="cols">
   <div class="col"><h4>&#9889; {shop}</h4>
-   <p>{addr}</p>
+   {addr_p}
    <p>Call/WhatsApp: <a href="https://wa.me/{wa}" target="_blank">{wa_pretty}</a></p>
    <p>Email: <a href="mailto:{sup_email}">{sup_email}</a></p></div>
   <div class="col"><h4>Shop</h4>
@@ -951,7 +951,7 @@ def chrome(body_html, title=None, user=None, q=""):
                 .replace("__UID__", "1" if user else "")
                 .replace("__AADDR__", aaddr))
     top = TOPBAR.format(wa=st_wa, wa_pretty=st_pretty, sup_email=st["email"], hours=st["hours"])
-    hdr = HEADER.format(shop_h=SHOP_H, tagline=TAGLINE, q=q, acc=acc)
+    hdr = HEADER.format(shop_h=SHOP_H, tagline=(TAGLINE if request.path != "/" else ""), q=q, acc=acc)
     if user:
         dname, dlink = cust or (user.get("name") or "User"), "/profile"
     elif session.get("admin"):
@@ -974,7 +974,7 @@ def chrome(body_html, title=None, user=None, q=""):
                         cat_links=cat_links, acct2=acc2,
                         wa=st_wa, wa_pretty=st_pretty, sup_email=st["email"],
                         addr=ADDR, maps=MAPS)
-    ftr = FOOT.format(shop=SHOP, addr=ADDR, wa=st_wa, wa_pretty=st_pretty,
+    ftr = FOOT.format(shop=SHOP, addr_p=("<p>" + ADDR + "</p>" if request.path != "/" else ""), wa=st_wa, wa_pretty=st_pretty,
                       sup_email=st["email"], hours=st["hours"], acctlinks=acctlinks)
     return head + top + hdr + drw + body_html + ftr + MODAL + '<script src="/app.js"></script>'
 
@@ -1004,7 +1004,7 @@ CARD = """{% macro card(p) %}
   <div class="meta"><b>&#10004; Verified Product</b> &middot; {{ p.category }}</div>
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
   <div class="meta" style="color:#6a1b9a;font-weight:700">&#8617;&#65039; 3 Day (72h) Return or Replacement</div>
-  {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% else %}<div class="addr">&#128205; {{ addr }}</div>{% endif %}
+  {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% elif addr %}<div class="addr">&#128205; {{ addr }}</div>{% endif %}
   <div class="acts">
    {% if p.status=='available' %}
    <button class="btn cart" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-img="{{ p.imgs[0] if p.imgs else '' }}" onclick="addToCart(this)">+ Add to Cart</button>
@@ -1101,7 +1101,7 @@ def home():
     html = render_template_string(
         chrome(HOME, title="Home", user=user, q=""),
         mode="home", sections=sections, tiles=tiles, total=len(allp),
-        addr=ADDR, wa_num=get_settings()["wa"], flash=flash, ferr=ferr)
+        addr="", wa_num=get_settings()["wa"], flash=flash, ferr=ferr)
     return html
 
 
@@ -1931,13 +1931,13 @@ function closeCancel(){ var b=document.getElementById('cxlBox'); if(b){ b.style.
 function submitCancel(){
   var r=document.querySelector('input[name=cxlR]:checked');
   var e=document.getElementById('cxlErr');
-  if(!r){ if(e){ e.style.display='block'; e.textContent='Ek reason choose karo'; } return; }
+  if(!r){ if(e){ e.style.display='block'; e.textContent='Please choose a reason'; } return; }
   var c=(document.getElementById('cxlC')||{}).value || '';
   var b=document.getElementById('cxlGo');
-  if(b){ b.disabled=true; b.textContent='Cancel ho raha hai...'; }
+  if(b){ b.disabled=true; b.textContent='Cancelling...'; }
   fetch(location.pathname+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:r.value,comment:c.trim()})})
   .then(function(x){ return x.json(); })
-  .then(function(j){ if(j.ok){ location.reload(); return; } if(b){ b.disabled=false; b.textContent='Submit & Cancel'; } if(e){ e.style.display='block'; e.textContent=(j&&j.err)||'Cancel fail - try again'; } })
+  .then(function(j){ if(j.ok){ location.reload(); return; } if(b){ b.disabled=false; b.textContent='Submit & Cancel'; } if(e){ e.style.display='block'; e.textContent=(j&&j.err)||'Cancel failed - try again'; } })
   .catch(function(){ if(b){ b.disabled=false; b.textContent='Submit & Cancel'; } if(e){ e.style.display='block'; e.textContent='Network error - try again'; } });
 }
 function pickP(el){
@@ -3121,7 +3121,7 @@ ORDERD = """
  <div class="odcard">
   <b style="font-size:15px">Order Status</b>
   <div style="margin-top:10px;color:#c62828;font-weight:800;font-size:15px">&#10060; Cancelled</div>
-  <div class="odpr" style="margin-top:6px">Karan: {{ o.cancel_reason }}</div>
+  <div class="odpr" style="margin-top:6px">Reason: {{ o.cancel_reason }}</div>
   {% if o.cancel_comment %}<div class="odpr">Comment: {{ o.cancel_comment }}</div>{% endif %}
   <div class="odpr" style="color:#999">Cancelled on: {{ o.cancelled_at }}</div>
  </div>
@@ -3139,21 +3139,21 @@ ORDERD = """
 {% if o.status in ('confirmed', 'shipped') %}
  <div class="odcard" style="text-align:center">
   <button type="button" onclick="openCancel()" style="width:100%;padding:13px;border-radius:12px;border:2px solid #c62828;background:#fff;color:#c62828;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit">&#10060; Cancel Order</button>
-  <div style="font-size:12.5px;color:#999;margin-top:7px">Out for Delivery se pehle tak cancel kar sakte ho</div>
+  <div style="font-size:12.5px;color:#999;margin-top:7px">You can cancel this order any time before Out for Delivery</div>
  </div>
  <div id="cxlBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:400;align-items:center;justify-content:center;padding:16px">
   <div style="background:#fff;border-radius:16px;max-width:430px;width:100%;max-height:86vh;overflow:auto;padding:20px 18px;text-align:left">
-   <b style="font-size:17px">Order Cancel karein</b>
-   <p style="font-size:13.5px;color:#777;margin:6px 0 12px">Kyun cancel kar rahe ho? Reason choose karo aur comment me jo likhna hai wo likho.</p>
+   <b style="font-size:17px">Cancel Order</b>
+   <p style="font-size:13.5px;color:#777;margin:6px 0 12px">Why do you want to cancel this order? Select a reason below and add a comment if you like.</p>
    <div id="cxlErr" style="display:none;background:#fdecea;color:#c62828;border:1px solid #ef9a9a;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px"></div>
-   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Ordered by mistake" style="margin-top:3px"> <span>Ordered by mistake &mdash; galti se order ho gaya</span></label>
-   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Found better price" style="margin-top:3px"> <span>Found better price &mdash; kahin aur sasta mila</span></label>
-   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Delivery too late" style="margin-top:3px"> <span>Delivery bahut late &mdash; abhi nahi chahiye</span></label>
-   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Wrong item or quantity" style="margin-top:3px"> <span>Galat item/quantity &mdash; order me galti hai</span></label>
-   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Changed my mind" style="margin-top:3px"> <span>Man badal gaya &mdash; change of mind</span></label>
-   <textarea id="cxlC" rows="3" placeholder="Comment (optional): jo bhi likhna hai kis karan se cancel kar rahe ho..." style="width:100%;border:1.5px solid #ddd;border-radius:10px;padding:10px;font-family:inherit;font-size:14px;margin-top:8px;box-sizing:border-box"></textarea>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Ordered by mistake" style="margin-top:3px"> <span>Ordered by mistake</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Need to change delivery address or contact number" style="margin-top:3px"> <span>Need to change delivery address or contact number</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Want to modify item quantity or product variant" style="margin-top:3px"> <span>Want to modify item quantity or product variant</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Expected delivery time is too long" style="margin-top:3px"> <span>Expected delivery time is too long</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Found a better price elsewhere / Changed my mind" style="margin-top:3px"> <span>Found a better price elsewhere / Changed my mind</span></label>
+   <textarea id="cxlC" rows="3" placeholder="Comment (optional): why are you cancelling this order?" style="width:100%;border:1.5px solid #ddd;border-radius:10px;padding:10px;font-family:inherit;font-size:14px;margin-top:8px;box-sizing:border-box"></textarea>
    <div style="display:flex;gap:10px;margin-top:14px">
-    <button type="button" onclick="closeCancel()" style="flex:1;padding:12px;border-radius:12px;border:1.5px solid #ccc;background:#fff;font-weight:700;cursor:pointer;font-family:inherit">Wapas</button>
+    <button type="button" onclick="closeCancel()" style="flex:1;padding:12px;border-radius:12px;border:1.5px solid #ccc;background:#fff;font-weight:700;cursor:pointer;font-family:inherit">Back</button>
     <button type="button" id="cxlGo" onclick="submitCancel()" style="flex:1.4;padding:12px;border-radius:12px;border:none;background:#c62828;color:#fff;font-weight:800;cursor:pointer;font-family:inherit">Submit &amp; Cancel</button>
    </div>
   </div>
@@ -3246,28 +3246,28 @@ def r_order_detail(oid):
 def r_order_cancel(oid):
     user = current_user()
     if not user:
-        return {"ok": 0, "err": "Login zaroori hai"}, 401
+        return {"ok": 0, "err": "Login required"}, 401
     try:
         o = db().orders.find_one({"$or": [{"id": str(oid)}, {"_id": str(oid)}]})
     except Exception:
         o = None
     if not o:
-        return {"ok": 0, "err": "Order nahi mili"}
+        return {"ok": 0, "err": "Order not found"}
     okown = str(o.get("uid", "")) == str(user.get("id", ""))
     if not okown:
         up = str(user.get("phone") or "")
         op = str(o.get("phone") or "")
         okown = bool(up) and up == op
     if not okown:
-        return {"ok": 0, "err": "Ye order aapka nahi hai"}
+        return {"ok": 0, "err": "This order is not yours"}
     st = str(o.get("status") or "confirmed")
     if st not in ("placed", "confirmed", "shipped"):
-        return {"ok": 0, "err": "Ab cancel nahi ho sakta - Out for Delivery ke baad cancel band hai"}
+        return {"ok": 0, "err": "This order can no longer be cancelled"}
     j = request.get_json(force=True, silent=True) or {}
     reason = str(j.get("reason") or "").strip()[:160]
     comment = str(j.get("comment") or "").strip()[:500]
     if not reason:
-        return {"ok": 0, "err": "Reason choose karo"}
+        return {"ok": 0, "err": "Please choose a reason"}
     now = dt.datetime.utcnow()
     upd = {"status": "cancelled", "cancel_reason": reason,
            "cancel_comment": comment, "cancelled_at": now}
