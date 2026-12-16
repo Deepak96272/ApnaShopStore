@@ -3611,7 +3611,7 @@ def r_reverse():
         return {"ok": True, "flat": flat,
                 "pin": a.get("postcode") or "",
                 "post": a.get("village") or a.get("town") or a.get("city") or a.get("suburb") or "",
-                "district": a.get("county") or a.get("district") or a.get("city") or a.get("town") or "",
+                "district": a.get("state_district") or a.get("district") or a.get("county") or a.get("city") or a.get("town") or "",
                 "state": a.get("state") or ""}
     except Exception as e:
         return {"ok": False, "err": str(e)[:100]}
