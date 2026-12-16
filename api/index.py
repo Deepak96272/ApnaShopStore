@@ -1434,6 +1434,7 @@ MODAL = """
    <div class="field"><label>Full Name *</label><input id="a_name" type="text" placeholder="jaise: Rahul Kumar"></div>
    <div class="field"><label>Mobile Number *</label><input id="a_phone" type="tel" inputmode="numeric" placeholder="10-digit number"></div>
    <div class="field"><label>Flat / House / Building / Street *</label><input id="a_flat" type="text" placeholder="jaise: House No 12, Gandhi Nagar"></div>
+   <div class="field"><label>Area / Sector / Locality *</label><input id="a_area" type="text" placeholder="jaise: Kako"></div>
    <div class="arow">
     <div class="field"><label>Pincode *</label><input id="a_pin" type="text" inputmode="numeric" maxlength="6" placeholder="6 digit" oninput="pinLookup()"><div class="hint" id="pinStat" style="margin-top:4px"></div></div>
     <div class="field"><label>Post Office</label><input id="a_post" type="text" list="postlist" placeholder="select ya khud likho"><datalist id="postlist"></datalist></div>
@@ -1623,6 +1624,7 @@ function readAddr(){ try{ return JSON.parse(lsGet('harsh_addr')||'null'); }catch
 function writeAddr(a){ lsSet('harsh_addr', JSON.stringify(a)); }
 function addrBlock(a){
   let s = 'DELIVERY ADDRESS\n' + (a.name||'') + '\nPhone: ' + (a.phone||'') + '\n' + (a.flat||'') +
+    (a.area ? '\nArea: ' + a.area : '') +
     '\nPost: ' + (a.post||'-') + ' | Pin: ' + (a.pin||'-') +
     '\nDistrict: ' + (a.district||'-') + (a.state ? ', ' + a.state : '');
   if(a.lat) s += '\nGPS: ' + a.lat + ',' + a.lng + ' -> https://maps.google.com/?q=' + a.lat + ',' + a.lng;
@@ -1646,6 +1648,7 @@ function showConfirm(){
   document.getElementById('addrConfirm').style.display = 'block';
   document.getElementById('savedTxt').textContent =
     (a.name||'') + '\n' + (a.phone||'') + '\n' + (a.flat||'') +
+    (a.area ? '\nArea: ' + a.area : '') +
     '\nPost: ' + (a.post||'-') + ' | Pin: ' + (a.pin||'-') +
     '\nDistrict: ' + (a.district||'-') + (a.state ? ', ' + a.state : '') +
     (a.lat ? '\nGPS: ' + a.lat + ',' + a.lng : '');
@@ -1659,6 +1662,7 @@ function showForm(){
   document.getElementById('a_name').value = v.name || dn || '';
   document.getElementById('a_phone').value = v.phone || dp || '';
   document.getElementById('a_flat').value = v.flat || '';
+  document.getElementById('a_area').value = v.area || '';
   document.getElementById('a_pin').value = v.pin || '';
   document.getElementById('a_post').value = v.post || '';
   document.getElementById('a_dist').value = v.district || '';
@@ -1690,7 +1694,7 @@ function openPay(items, ptype){
   document.getElementById('payEta').textContent = eta.toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
   const a = readAddr() || {};
   document.getElementById('payAddr').innerHTML = '&#128205; <b>' + esc(a.name || '') + '</b>, ' +
-    esc(a.flat || '') + ', ' + esc(a.post || '') + ' &#8212; Pin ' + esc(a.pin || '') + ', ' +
+    esc(a.flat || '') + (a.area ? ', ' + esc(a.area) : '') + ', ' + esc(a.post || '') + ' &#8212; Pin ' + esc(a.pin || '') + ', ' +
     esc(a.district || '') + ', ' + esc(a.state || '');
   showPay();
   document.getElementById('payModal').classList.add('open');
@@ -1752,17 +1756,18 @@ function waShare(){
 }
 function saveAddr(){
   const g = id => document.getElementById(id).value.trim();
-  const name = g('a_name'), phone = g('a_phone').replace(/\D/g,''), flat = g('a_flat'),
+  const name = g('a_name'), phone = g('a_phone').replace(/\D/g,''), flat = g('a_flat'), area = g('a_area'),
         pin = g('a_pin').replace(/\D/g,''), post = g('a_post'), district = g('a_dist'), state = g('a_state');
   let err = '';
   if(name.length < 2) err = 'Full name daalo';
   else if(phone.length !== 10) err = '10-digit mobile number daalo';
   else if(!flat) err = 'Flat / House / Building ka naam likho';
+  else if(!area) err = 'Area / Locality likho';
   else if(pin.length !== 6) err = '6-digit pincode daalo';
   else if(!district) err = 'District likho';
   if(err){ const e = document.getElementById('aErr'); e.textContent = '\u274c ' + err; e.style.display = 'block'; return; }
   const oldA = readAddr() || {};
-  const addrObj = {name:name, phone:phone, flat:flat, pin:pin, post:post, district:district, state:state,
+  const addrObj = {name:name, phone:phone, flat:flat, area:area, pin:pin, post:post, district:district, state:state,
                    lat: gpsLat || oldA.lat || '', lng: gpsLng || oldA.lng || ''};
   writeAddr(addrObj);
   if(document.body.dataset.uid){
@@ -1785,7 +1790,7 @@ function useGps(){
     st.textContent = '\U0001f4cd ' + gpsLat + ', ' + gpsLng + ' (\u00b1' + Math.round(pos.coords.accuracy) + 'm) — address auto-bhar rahe hain...';
     fetch('/reverse?lat=' + gpsLat + '&lon=' + gpsLng).then(r=>r.json()).then(function(j){
       if(j.ok){
-        if(j.flat) document.getElementById('a_flat').value = j.flat;
+        if(j.area) document.getElementById('a_area').value = j.area;
         if(j.pin) document.getElementById('a_pin').value = j.pin;
         if(j.post) document.getElementById('a_post').value = j.post;
         if(j.district) document.getElementById('a_dist').value = j.district;
@@ -1920,7 +1925,7 @@ function renderDeliver(){
   const el = document.getElementById('dline'); if(!el) return;
   const a = readAddr();
   if(!a){ el.innerHTML = '<span style="color:#999">Abhi koi address nahi — <b>Address</b> button se add karo</span>'; return; }
-  el.textContent = a.name + ', ' + a.flat + ', ' + a.post + ' — Pin ' + a.pin + ', ' + a.district + ', ' + a.state +
+  el.textContent = a.name + ', ' + a.flat + (a.area ? ', ' + a.area : '') + ', ' + a.post + ' — Pin ' + a.pin + ', ' + a.district + ', ' + a.state +
     (a.lat ? ' (GPS: ' + a.lat + ',' + a.lng + ')' : '');
 }
 function openLb(src){ const lb = document.getElementById('lb'); if(!lb) return; document.getElementById('lbimg').src = src; if(!lb.classList.contains('open')){ try{ history.pushState({lb:1}, ''); }catch(e){} } lb.classList.add('open'); }
@@ -2404,7 +2409,7 @@ AUSERS = """
     &#128205; <b>Address</b><br>
     {% if u.address %}
       {{ u.address.get("name", "") }} — &#128222; {{ u.address.get("phone", "") }}<br>
-      {{ u.address.get("flat", "") }}<br>
+      {{ u.address.get("flat", "") }}{% if u.address.get("area") %}, {{ u.address.get("area") }}{% endif %}<br>
       Post: {{ u.address.get("post", "") }} | Pin: {{ u.address.get("pin", "") }}<br>
       {{ u.address.get("district", "") }}, {{ u.address.get("state", "") }}
       {% if u.address.get("lat") %}<br>GPS: {{ u.address.get("lat") }}, {{ u.address.get("lng") }}{% endif %}
@@ -2626,7 +2631,7 @@ AORDERS = """
   <div style="font-size:14px;margin-top:6px">
    {% if o.subtotal is not none %}Items &#8377;{{ o.subtotal }} + Delivery &#8377;{{ o.delivery }} = {% endif %}<b>Total &#8377;{{ o.total }}</b> &nbsp;|&nbsp; {{ o.payment }}
   </div>
-  <div style="font-size:12.5px;color:#888;border-top:1px dashed #eee;margin-top:8px;padding-top:8px">&#128205; {{ o.name }}, {{ o.flat }}, {{ o.post }} &#8212; Pin {{ o.pin }}, {{ o.district }}, {{ o.state }}</div>
+  <div style="font-size:12.5px;color:#888;border-top:1px dashed #eee;margin-top:8px;padding-top:8px">&#128205; {{ o.name }}, {{ o.flat }}{% if o.area %}, {{ o.area }}{% endif %}, {{ o.post }} &#8212; Pin {{ o.pin }}, {{ o.district }}, {{ o.state }}</div>
   <div style="font-size:12.5px;color:#888;margin-top:4px">Timeline: {{ o.tl }}</div>
   <form method="post" action="/admin/orderstatus" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
    <input type="hidden" name="id" value="{{ o.rid }}">
@@ -2684,7 +2689,7 @@ def r_admin_orders():
                 "total": int(o.get("total") or 0),
                 "payment": "&#128176; Cash on Delivery" if o.get("payment") == "cod" else "&#128172; WhatsApp",
                 "name": a.get("name") or o.get("name") or "",
-                "flat": a.get("flat", ""), "post": a.get("post", ""),
+                "flat": a.get("flat", ""), "area": a.get("area", ""), "post": a.get("post", ""),
                 "pin": a.get("pin", ""), "district": a.get("district", ""),
                 "state": a.get("state", ""),
                 "status": st, "status_label": labels.get(st, st),
@@ -2918,7 +2923,7 @@ def r_otp_new():
             return {"ok": False, "err": "Cart khaali hai"}
         addr = j.get("address") or {}
         a_clean = {k: str(addr.get(k, ""))[:200]
-                   for k in ("name", "phone", "flat", "pin", "post", "district", "state", "lat", "lng")}
+                   for k in ("name", "phone", "flat", "area", "pin", "post", "district", "state", "lat", "lng")}
         if len(re.sub(r"\D", "", a_clean.get("phone", ""))) != 10:
             return {"ok": False, "err": "Address me10-digit mobile number daalo"}
         d = db()
@@ -3051,7 +3056,7 @@ def r_order():
             return {"ok": False, "err": "empty"}
         addr = j.get("address") or {}
         a_clean = {k: str(addr.get(k, ""))[:200]
-                   for k in ("name", "phone", "flat", "pin", "post", "district", "state", "lat", "lng")}
+                   for k in ("name", "phone", "flat", "area", "pin", "post", "district", "state", "lat", "lng")}
         total = int(j.get("total") or sum(c["price"] * c["qty"] for c in clean))
         doc = {"id": uuid.uuid4().hex, "uid": session.get("uid"),
                "phone": re.sub(r"\D", "", a_clean.get("phone", ""))[:12],
@@ -3224,7 +3229,7 @@ def r_order_detail(oid):
     ad = o.get("address") or {}
     if isinstance(ad, dict):
         addr_s = ", ".join(str(ad.get(k, "")) for k in
-                           ("name", "phone", "flat", "pin", "post", "district", "state") if ad.get(k))
+                           ("name", "phone", "flat", "area", "pin", "post", "district", "state") if ad.get(k))
     else:
         addr_s = str(ad)
     sub_v = o.get("subtotal")
@@ -3339,7 +3344,7 @@ def r_profile():
         return redirect("/login?next=" + quote("/profile"))
     ad = user.get("address") or {}
     addr_text = ", ".join(str(ad.get(k, "")) for k in
-                          ("flat", "post", "district", "state", "pin") if ad.get(k))
+                          ("flat", "area", "post", "district", "state", "pin") if ad.get(k))
     return render_template_string(
         chrome(PROFILE, title="Manage Profile", user=user),
         u=user, addr_text=addr_text,
@@ -3472,7 +3477,7 @@ def r_orders():
                 "payment": "COD" if o.get("payment") == "cod" else "WhatsApp",
                 "status": st, "steps": steps, "eta": eta_s,
                 "name": a.get("name") or o.get("name") or "",
-                "flat": a.get("flat", ""), "post": a.get("post", ""),
+                "flat": a.get("flat", ""), "area": a.get("area", ""), "post": a.get("post", ""),
                 "pin": a.get("pin", ""), "district": a.get("district", ""),
                 "state": a.get("state", "")})
         fq = request.args.get("ok") or ""
@@ -3493,7 +3498,7 @@ def r_me_address():
     try:
         j = request.get_json(force=True, silent=True) or {}
         clean = {k: str(j.get(k, ""))[:200]
-                 for k in ("name", "phone", "flat", "pin", "post", "district", "state", "lat", "lng")}
+                 for k in ("name", "phone", "flat", "area", "pin", "post", "district", "state", "lat", "lng")}
         db().users.update_one({"id": uid}, {"$set": {"address": clean}})
         return {"ok": True}
     except Exception as e:
@@ -3612,6 +3617,7 @@ def r_reverse():
                 "pin": a.get("postcode") or "",
                 "post": a.get("village") or a.get("town") or a.get("city") or a.get("suburb") or "",
                 "district": a.get("state_district") or a.get("district") or a.get("county") or a.get("city") or a.get("town") or "",
+                "area": a.get("hamlet") or a.get("village") or a.get("town") or a.get("city") or a.get("suburb") or "",
                 "state": a.get("state") or ""}
     except Exception as e:
         return {"ok": False, "err": str(e)[:100]}
@@ -3777,7 +3783,7 @@ SORDERS = """
   <div style="font-size:13.5px;color:#555;margin:6px 0">{{ o.uname }} &middot; {{ o.uemail }} &nbsp;&#128222; {{ o.phone }}</div>
   {% for it in o.prods %}<div style="font-size:14px;color:#444;padding:2px 0">&#128230; {{ it.qty }} &times; {{ it.name }} &#8212; &#8377;{{ it.price * it.qty }}</div>{% endfor %}
   <div style="font-size:14px;margin-top:6px">{% if o.subtotal is not none %}Items &#8377;{{ o.subtotal }} + Delivery &#8377;{{ o.delivery }} = {% endif %}<b>Total &#8377;{{ o.total }}</b> &nbsp;|&nbsp; {{ o.payment }}</div>
-  <div style="font-size:12.5px;color:#888;border-top:1px dashed #eee;margin-top:8px;padding-top:8px">&#128205; {{ o.name }}, {{ o.flat }}, {{ o.post }} &#8212; Pin {{ o.pin }}, {{ o.district }}, {{ o.state }}</div>
+  <div style="font-size:12.5px;color:#888;border-top:1px dashed #eee;margin-top:8px;padding-top:8px">&#128205; {{ o.name }}, {{ o.flat }}{% if o.area %}, {{ o.area }}{% endif %}, {{ o.post }} &#8212; Pin {{ o.pin }}, {{ o.district }}, {{ o.state }}</div>
   <div style="font-size:12.5px;color:#888;margin-top:4px">Timeline: {{ o.tl }}</div>
   <form method="post" action="/store/orderstatus" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
    <input type="hidden" name="id" value="{{ o.rid }}">
@@ -3941,7 +3947,7 @@ def r_store_orders():
                 "total": int(o.get("total") or 0),
                 "payment": "&#128176; Cash on Delivery" if o.get("payment") == "cod" else "&#128172; WhatsApp",
                 "name": a.get("name") or o.get("name") or "",
-                "flat": a.get("flat", ""), "post": a.get("post", ""),
+                "flat": a.get("flat", ""), "area": a.get("area", ""), "post": a.get("post", ""),
                 "pin": a.get("pin", ""), "district": a.get("district", ""),
                 "state": a.get("state", ""),
                 "status": st, "status_label": labels.get(st, st),
@@ -4151,7 +4157,7 @@ def r_admin_track():
                 date_s = "—"
             a = order.get("address") or {}
             addr_s = ", ".join(str(x) for x in
-                               (a.get("name"), a.get("phone"), a.get("flat"), a.get("post"),
+                               (a.get("name"), a.get("phone"), a.get("flat"), a.get("area"), a.get("post"),
                                 a.get("pin"), a.get("district"), a.get("state")) if x)
             # items + seller (snapshot first, warna live join, warna main shop)
             pids = [str(it.get("pid") or "") for it in (order.get("items") or []) if it.get("pid")]
@@ -4296,7 +4302,7 @@ CHECKJS = r"""
     if(!l2) return;
     if(a.name){
       l2.textContent = a.name + ' \u00b7 ' + (a.phone || '');
-      l3.textContent = (a.flat||'') + (a.post ? ', '+a.post : '') + ' \u2014 Pin '+(a.pin||'')+', '+(a.district||'')+(a.state ? ', '+a.state : '');
+      l3.textContent = (a.flat||'') + (a.area ? ', '+a.area : '') + (a.post ? ', '+a.post : '') + ' \u2014 Pin '+(a.pin||'')+', '+(a.district||'')+(a.state ? ', '+a.state : '');
       var note = document.getElementById('coAddrNote'); if(note) note.style.display = 'none';
     } else {
       l2.textContent = 'Abhi koi address nahi hai';
@@ -4309,7 +4315,7 @@ CHECKJS = r"""
   var pb = document.getElementById('coPlace');
   if(pb) pb.addEventListener('click', function(){
     var a = readAddr() || {};
-    if(!a.name || !a.flat || !a.pin){ try{ openAddr(null); }catch(e){} return; }
+    if(!a.name || !a.flat || !a.area || !a.pin){ try{ openAddr(null); }catch(e){} return; }
     if(String(a.phone||'').replace(/\D/g,'').length !== 10){ try{ openAddr(null); }catch(e){} return; }
     pb.disabled = true; pb.style.opacity = 0.7;
     fetch('/otp/new', {method:'POST', headers:{'Content-Type':'application/json'},
