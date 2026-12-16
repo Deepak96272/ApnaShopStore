@@ -1749,7 +1749,8 @@ function saveAddr(){
       body: JSON.stringify(addrObj)}).catch(function(){}); }catch(e){}
   }
   if(pending){ doPending(); }
-  else { closeAddr(); renderDeliver(); if(typeof cartPage === 'function') cartPage(); }
+  else { closeAddr(); renderDeliver(); if(typeof cartPage === 'function') cartPage();
+         if(window._paintAddr){ try{ window._paintAddr(); }catch(e){} } }
 }
 let pending = null, gpsLat = null, gpsLng = null;
 function modeGps(){ document.getElementById('mGps').classList.add('act'); document.getElementById('mMan').classList.remove('act'); document.getElementById('gpsBox').style.display = 'block'; }
@@ -1805,11 +1806,13 @@ function pqty(d){
   el.textContent = Math.max(1, Math.min(99, (parseInt(el.textContent, 10) || 1) + d));
 }
 function startBuy(btn){
-  if(!needLogin(location.pathname + location.search)) return;
   const qEl = document.getElementById('qval');
   const qty = qEl ? Math.max(1, Math.min(99, parseInt(qEl.textContent, 10) || 1)) : 1;
   const pim = (document.getElementById('pmain')||{}).src || '';
-  openAddr({type:'buy', id: btn.dataset.id || '', name: btn.dataset.name, price: Number(btn.dataset.price), qty: qty, img: pim});
+  const payload = {id: btn.dataset.id || '', name: btn.dataset.name, price: Number(btn.dataset.price), qty: qty, img: pim};
+  try{ sessionStorage.setItem('harsh_buy', JSON.stringify(payload)); }catch(e){}
+  if(!needLogin('/checkout')) return;
+  location.href = '/checkout';
 }
 /* ---- wishlist ---- */
 function readWish(){ try{ return JSON.parse(lsGet('harsh_wish')||'[]'); }catch(e){ return []; } }
@@ -1869,6 +1872,11 @@ function sendBuy(name, price){
     '\n*Date: ' + new Date().toLocaleString() + '*\n' + location.origin;
   window.open('https://wa.me/__WANUM__?text=' + encodeURIComponent(txt), '_blank');
 }
+function goCheckout(){
+  if(!needLogin('/cart')) return;
+  try{ sessionStorage.removeItem('harsh_buy'); }catch(e){}
+  location.href = '/checkout';
+}
 function waOrder(){
   const c = readCart();
   if(!c.length){ alert('Cart khaali hai! Pehle kuch add karo.'); return; }
@@ -1922,7 +1930,7 @@ function cartPage(){
     '</div>').join('');
   root.innerHTML = abox + rows +
     '<div class="cfoot"><div class="ctotal">Total: <span>Rs.'+total+'</span></div>'+
-    '<button class="btn order" onclick="waOrder()">\U0001f512 Checkout Kare \u2014 Payment Option</button></div>';
+    '<button class="btn order" onclick="goCheckout()">\U0001f512 Checkout Kare \u2014 Payment Option</button></div>';
 }
 function cq(id, d){
   const c = readCart(), it = c.find(x=>x.id===id); if(!it) return;
@@ -1991,7 +1999,7 @@ def r_app_js():
     i = inner.rfind("</script>")
     if i >= 0:
         inner = inner[:i]
-    body = (inner + "\n" + ADMIN_JS + """
+    body = (inner + "\n" + ADMIN_JS + CHECKJS + """
 if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}
 """).replace("__WANUM__", wa)
     resp = make_response(body)
@@ -4065,6 +4073,223 @@ def r_admin_track():
         chrome(ADMIN_CSS + ATRACK, title="Order Tracking", user=current_user()),
         q=qraw, v=v, err=err, aok=(request.args.get("ok") or ""))
     return html
+
+
+
+# ============================================================ CHECKOUT PAGES (alag web page)
+CHECKOUT = """
+<div class="wrap" style="max-width:640px;margin:0 auto;padding-top:18px;padding-bottom:60px">
+ <div class="sechead"><h2>&#128722; Order Review &amp; Payment</h2></div>
+
+ <div id="coItems" style="margin-top:6px"><div style="color:#888;padding:10px">Loading…</div></div>
+
+ <div style="background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin-top:6px;font-size:15px">
+  <div style="display:flex;justify-content:space-between;padding:5px 0;color:#444"><span>Items total</span><b id="coSub">&#8377;0</b></div>
+  <div style="display:flex;justify-content:space-between;padding:5px 0;color:#444"><span>Delivery Charge</span><b>&#8377;40</b></div>
+  <div style="border-top:1px dashed #ddd;margin-top:6px;padding-top:10px;display:flex;justify-content:space-between;font-size:17px"><b>Total Payable</b><b id="coTot">&#8377;0</b></div>
+ </div>
+
+ <div style="background:#e8f5e9;border:1px solid #a5d6a7;border-radius:10px;padding:12px 14px;margin-top:12px;font-size:14.5px;color:#1b5e20">&#128230; Delivery by <b id="coEta">—</b> <span style="color:#555">(order ke5 din ke andar)</span></div>
+
+ <!-- =====3 LINE ADDRESS BUTTON ===== -->
+ <button type="button" id="addrBtn3" onclick="openAddr(null)"
+  style="display:block;width:100%;text-align:left;border:2px solid #90caf9;background:#e3f2fd;border-radius:12px;padding:13px 15px;margin-top:14px;cursor:pointer;font-family:inherit">
+  <span style="display:flex;justify-content:space-between;align-items:center;font-weight:bold;font-size:14.5px;color:#0d47a1">
+    <span>&#128205; Delivery Address</span><span>&#9998; Change / Add</span>
+  </span>
+  <span id="addrL2" style="display:block;font-size:14.5px;color:#222;margin-top:7px;font-weight:600">…</span>
+  <span id="addrL3" style="display:block;font-size:13px;color:#555;margin-top:4px">…</span>
+ </button>
+ <div id="coAddrNote" style="display:none;font-size:13px;color:#c62828;margin-top:6px;font-weight:600">&#9888; Order ke liye address zaroori hai — upar wale button se add ya update karo.</div>
+
+ <h3 style="font-size:17px;margin:20px 0 10px">Payment Option choose karo</h3>
+ <div style="border:1.5px solid #e0e0e0;border-radius:12px;padding:14px;display:flex;gap:12px;align-items:center;opacity:.75;background:#fafafa">
+  <span style="font-size:18px">&#128179;</span>
+  <div style="flex:1"><b style="font-size:15px">Online Payment (UPI / Card)</b><div style="font-size:13px;color:#888">Jald aa raha hai — abhi unavailable</div></span>
+  <input type="radio" disabled>
+ </div>
+ <div style="border:2px solid #2e7d32;border-radius:12px;padding:14px;display:flex;gap:12px;align-items:center;margin-top:10px;background:#e8f5e9">
+  <span style="font-size:18px">&#128176;</span>
+  <div style="flex:1"><b style="font-size:15px">Cash on Delivery</b><div style="font-size:13px;color:#555">Email OTP verify karke order confirm hoga</div></div>
+  <input type="radio" checked>
+ </div>
+
+ <button id="coPlace" type="button" style="display:block;width:100%;margin-top:16px;background:linear-gradient(90deg,#6a1b9a,#c2185b);color:#fff;border:none;padding:16px;border-radius:10px;font-size:16.5px;font-weight:bold;cursor:pointer;font-family:inherit">&#128274; Place Order — Email OTP Verify</button>
+ <p style="font-size:13px;color:#777;margin-top:10px;text-align:center">Order par aapke <b>account email</b> par OTP jayega — wahi daal kar confirm karna hoga.</p>
+</div>
+"""
+
+CHECKOTP = """
+<div class="wrap" id="otpPage" style="max-width:520px;margin:0 auto;padding-top:26px;padding-bottom:60px">
+ <div style="background:#fff;border-radius:14px;padding:22px 20px;box-shadow:0 2px 12px rgba(0,0,0,.1)">
+  <h2 style="font-size:20px;margin:0 0 6px">&#9993; Email OTP Verify</h2>
+  <p style="font-size:14.5px;color:#555;margin:6px 0 14px">Order confirm karne ka OTP bheja gaya hai:<br><b id="coOtpEmail" style="color:#222">…</b></p>
+  <div id="coDemo" style="display:none;background:#fff3cd;color:#8a6d00;border:1px solid #ffe08a;border-radius:8px;padding:10px 12px;font-size:14px;margin-bottom:12px"></div>
+  <input id="coOtpIn" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit OTP"
+    style="width:100%;padding:15px;border:2px solid #ddd;border-radius:10px;font-size:22px;letter-spacing:8px;text-align:center;font-family:inherit;outline:none">
+  <div id="coOtpErr" style="display:none;background:#fdecea;color:#c62828;border-radius:8px;padding:10px 12px;font-size:14px;margin-top:10px"></div>
+  <button id="coVerify" type="button" style="display:block;width:100%;margin-top:14px;background:linear-gradient(90deg,#6a1b9a,#c2185b);color:#fff;border:none;padding:15px;border-radius:10px;font-size:16px;font-weight:bold;cursor:pointer;font-family:inherit">&#9989; Verify &amp; Order Confirm</button>
+  <button id="coResend" type="button" style="display:block;width:100%;margin-top:10px;background:#fff;color:#2563eb;border:1.5px solid #2563eb;padding:12px;border-radius:10px;font-size:14.5px;font-weight:bold;cursor:pointer;font-family:inherit">OTP Dobara Bhejo</button>
+  <div style="text-align:center;margin-top:14px"><a href="/checkout" style="color:#1565c0;font-weight:bold;text-decoration:none">&#8592; Order Review par wapas</a></div>
+  <p style="font-size:12.5px;color:#999;margin-top:14px;text-align:center">OTP5 minute ke liye valid hai.</p>
+ </div>
+</div>
+"""
+
+CHECKJS = r"""
+/* ================= /checkout page ================= */
+(function(){
+  var root = document.getElementById('coItems');
+  if(!root) return;
+  var items = [], fromCart = false;
+  try{
+    var b = sessionStorage.getItem('harsh_buy');
+    if(b){ items = [JSON.parse(b)]; sessionStorage.removeItem('harsh_buy'); }
+    else { items = readCart().map(function(it){ return {id: it.id||'', name: it.name, price: it.price, qty: it.qty, img: it.img||''}; }); fromCart = true; }
+  }catch(e){}
+  if(!items.length){
+    root.innerHTML = '<div style="background:#fdecea;color:#c62828;border-radius:10px;padding:14px;font-weight:bold">Cart khaali hai — pehle kuch add karo. <a href="/" style="color:#1565c0">Shopping karo &#8594;</a></div>';
+    var pb0 = document.getElementById('coPlace'); if(pb0) pb0.style.display = 'none';
+    return;
+  }
+  window._coItems = items; window._coFromCart = fromCart;
+  var sub = items.reduce(function(s,it){ return s + it.price*it.qty; }, 0);
+  root.innerHTML = items.map(function(it,i){
+    return '<div style="display:flex;gap:10px;align-items:center;background:#f7f7fb;border-radius:10px;padding:10px 12px;margin-bottom:8px">'+
+      (it.img ? '<img src="'+esc(it.img)+'" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none">' :
+                '<div style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none">&#128722;</div>')+
+      '<div style="flex:1;min-width:0"><b>'+(i+1)+'. '+esc(it.name)+'</b>'+
+      '<div style="font-size:13px;color:#666;margin-top:2px">&#8377;'+it.price+' &times; '+it.qty+' = <b>&#8377;'+(it.price*it.qty)+'</b></div></div></div>';
+  }).join('');
+  var el;
+  el = document.getElementById('coSub'); if(el) el.textContent = '\u20b9'+sub;
+  el = document.getElementById('coTot'); if(el) el.textContent = '\u20b9'+(sub+40);
+  el = document.getElementById('coEta'); if(el) el.textContent = new Date(Date.now()+5*86400000).toLocaleDateString('en-GB');
+  window._paintAddr = function(){
+    var a = readAddr() || {};
+    var l2 = document.getElementById('addrL2'), l3 = document.getElementById('addrL3');
+    if(!l2) return;
+    if(a.name){
+      l2.textContent = a.name + ' \u00b7 ' + (a.phone || '');
+      l3.textContent = (a.flat||'') + (a.post ? ', '+a.post : '') + ' \u2014 Pin '+(a.pin||'')+', '+(a.district||'')+(a.state ? ', '+a.state : '');
+      var note = document.getElementById('coAddrNote'); if(note) note.style.display = 'none';
+    } else {
+      l2.textContent = 'Abhi koi address nahi hai';
+      l3.textContent = 'Address add karo \u2014 ye button dabao';
+      var note2 = document.getElementById('coAddrNote'); if(note2) note2.style.display = 'block';
+    }
+  };
+  window._paintAddr();
+  if(!(readAddr()||{}).name){ setTimeout(function(){ try{ openAddr(null); }catch(e){} }, 400); }
+  var pb = document.getElementById('coPlace');
+  if(pb) pb.addEventListener('click', function(){
+    var a = readAddr() || {};
+    if(!a.name || !a.flat || !a.pin){ try{ openAddr(null); }catch(e){} return; }
+    if(String(a.phone||'').replace(/\D/g,'').length !== 10){ try{ openAddr(null); }catch(e){} return; }
+    pb.disabled = true; pb.style.opacity = 0.7;
+    fetch('/otp/new', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({items: window._coItems, address: a})})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      pb.disabled = false; pb.style.opacity = 1;
+      if(!j.ok){ alert(j.err || 'OTP nahi bhej paya — dobara try karo'); return; }
+      try{
+        sessionStorage.setItem('harsh_otp_id', j.otp_id || '');
+        sessionStorage.setItem('harsh_otp_email', j.email || '');
+        sessionStorage.setItem('harsh_otp_from', window._coFromCart ? 'cart' : 'buy');
+        sessionStorage.setItem('harsh_otp_payload', JSON.stringify({items: window._coItems, address: a}));
+        if(j.demo && j.demo_code) sessionStorage.setItem('harsh_otp_demo', j.demo_code);
+        else sessionStorage.removeItem('harsh_otp_demo');
+      }catch(e){}
+      location.href = '/checkout/otp';
+    })
+    .catch(function(){ pb.disabled = false; pb.style.opacity = 1; alert('Network error — dobara try karo'); });
+  });
+})();
+
+/* ================= /checkout/otp page ================= */
+(function(){
+  var page = document.getElementById('otpPage');
+  if(!page) return;
+  var otpId = '';
+  try{ otpId = sessionStorage.getItem('harsh_otp_id') || ''; }catch(e){}
+  if(!otpId){ location.href = '/checkout'; return; }
+  var em = document.getElementById('coOtpEmail');
+  try{ if(em) em.textContent = sessionStorage.getItem('harsh_otp_email') || ''; }catch(e){}
+  function paintDemo(code){
+    var d = document.getElementById('coDemo');
+    if(!d) return;
+    if(code){ d.style.display = 'block'; d.textContent = 'Demo mode (email abhi configured nahi): OTP = ' + code; }
+    else d.style.display = 'none';
+  }
+  try{ paintDemo(sessionStorage.getItem('harsh_otp_demo') || ''); }catch(e){}
+  function showErr(m){
+    var e2 = document.getElementById('coOtpErr');
+    if(e2){ e2.style.display = 'block'; e2.style.background = '#fdecea'; e2.style.color = '#c62828'; e2.textContent = '\u274c ' + m; }
+  }
+  var vb = document.getElementById('coVerify');
+  if(vb) vb.addEventListener('click', function(){
+    var code = (document.getElementById('coOtpIn').value || '').replace(/\D/g, '');
+    if(code.length !== 6){ showErr('6-digit OTP daalo'); return; }
+    var errEl = document.getElementById('coOtpErr'); if(errEl) errEl.style.display = 'none';
+    vb.disabled = true;
+    fetch('/otp/verify', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({otp_id: otpId, code: code})})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      vb.disabled = false;
+      if(!j.ok){ showErr(j.err || 'Galat OTP — dobara try karo'); return; }
+      try{
+        if((sessionStorage.getItem('harsh_otp_from') || '') === 'cart') writeCart([]);
+        paintBadge();
+        ['harsh_otp_id','harsh_otp_email','harsh_otp_demo','harsh_otp_from','harsh_otp_payload','harsh_buy'].forEach(function(k){ sessionStorage.removeItem(k); });
+      }catch(e){}
+      location.href = '/order/' + (j.oid || '');
+    })
+    .catch(function(){ vb.disabled = false; showErr('Network error — dobara try karo'); });
+  });
+  var rb = document.getElementById('coResend');
+  if(rb) rb.addEventListener('click', function(){
+    var payload = null;
+    try{ payload = JSON.parse(sessionStorage.getItem('harsh_otp_payload') || 'null'); }catch(e){}
+    if(!payload){ location.href = '/checkout'; return; }
+    rb.disabled = true;
+    fetch('/otp/new', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(payload)})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      rb.disabled = false;
+      if(!j.ok){ showErr(j.err || 'OTP dobara nahi bhej paya'); return; }
+      try{
+        sessionStorage.setItem('harsh_otp_id', j.otp_id || '');
+        if(j.demo && j.demo_code) sessionStorage.setItem('harsh_otp_demo', j.demo_code);
+        else sessionStorage.removeItem('harsh_otp_demo');
+        paintDemo(j.demo && j.demo_code ? j.demo_code : '');
+      }catch(e){}
+      var e2 = document.getElementById('coOtpErr');
+      if(e2){ e2.style.display = 'block'; e2.style.background = '#e8f5e9'; e2.style.color = '#2e7d32'; e2.textContent = '\u2705 Naya OTP email par bhej diya gaya'; }
+      var inp = document.getElementById('coOtpIn'); if(inp) inp.value = '';
+    })
+    .catch(function(){ rb.disabled = false; showErr('Network error'); });
+  });
+})();
+"""
+
+
+@app.get("/checkout")
+def r_checkout():
+    if not session.get("uid"):
+        return redirect("/login?next=/checkout&err=" +
+                        re.sub(r"\s+", "+", "Checkout ke liye login zaroori hai — bina account ke order nahi"))
+    return chrome(CHECKOUT, title="Order Review & Payment", user=current_user())
+
+
+@app.get("/checkout/otp")
+def r_checkout_otp():
+    if not session.get("uid"):
+        return redirect("/login?next=/checkout/otp&err=" +
+                        re.sub(r"\s+", "+", "OTP verify ke liye login zaroori hai"))
+    return chrome(CHECKOTP, title="Email OTP Verify", user=current_user())
 
 
 if __name__ == "__main__":
