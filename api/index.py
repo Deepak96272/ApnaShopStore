@@ -80,6 +80,8 @@ def _srv_session_load():
             data["admin"] = True
         if doc.get("admin_email"):
             data["admin_email"] = doc["admin_email"]
+        if doc.get("store"):
+            data["store"] = doc["store"]
         session.load(data, sid)
     except Exception as e:
         print("sess-load:", repr(e))
@@ -109,6 +111,7 @@ def _srv_session_save(resp):
                       "uid": session.get("uid"),
                       "admin": bool(session.get("admin")),
                       "admin_email": session.get("admin_email") or "",
+                      "store": session.get("store") or "",
                       "exp": now + dt.timedelta(days=SESSION_DAYS),
                       "updated": now}},
             upsert=True)
@@ -334,7 +337,8 @@ def norm(p):
             "mrp": _int(p.get("mrp")), "image": p.get("image", ""), "imgs": imgs,
             "status": p.get("status", "available"), "desc": p.get("desc", ""),
             "category": p.get("category") or "General",
-            "rating": _int(p.get("rating")), "wa": wa}
+            "rating": _int(p.get("rating")), "wa": wa,
+            "store_id": str(p.get("store_id") or "")}
 
 
 def get_products():
@@ -355,6 +359,34 @@ def current_user():
         return u
     except Exception:
         return None
+
+
+def current_store():
+    try:
+        sid = session.get("store")
+        if not sid:
+            return None
+        return db().stores.find_one({"_id": sid})
+    except Exception:
+        return None
+
+
+def attach_stores(ps):
+    """Jo products kisi store se aaye unme 'store' dict attach karo."""
+    try:
+        sids = {p.get("store_id") for p in ps if p.get("store_id")}
+        smap = {}
+        if sids:
+            smap = {s["_id"]: s for s in db().stores.find({"_id": {"$in": list(sids)}})}
+        for p in ps:
+            s = smap.get(p.get("store_id"))
+            p["store"] = ({"name": s.get("name", ""), "phone": s.get("phone", ""),
+                           "address": s.get("address", ""), "owner": s.get("owner", "")}
+                          if s else None)
+    except Exception:
+        for p in ps:
+            p.setdefault("store", None)
+    return ps
 
 
 def wa_link(msg):
@@ -840,6 +872,7 @@ DRAWER = """<div class="overlay" id="ov" onclick="this.classList.remove('open');
  <a href="/wishlist">&#9825; Wishlist</a>
  <a href="/profile">&#128100; Manage Profile</a>
  {admin_row}
+ {store_row}
  {logout_row}
 </nav>"""
 
@@ -904,6 +937,8 @@ def chrome(body_html, title=None, user=None, q=""):
         dname, dlink = cust or (user.get("name") or "User"), "/profile"
     elif session.get("admin"):
         dname, dlink = "Admin", "/admin"
+    elif session.get("store"):
+        dname, dlink = "Store", "/store"
     else:
         dname, dlink = "Sign In", "/login"
     _ph = str((user or {}).get("photo") or "")
@@ -912,9 +947,10 @@ def chrome(body_html, title=None, user=None, q=""):
     else:
         davatar = '<span class="davatar">&#128100;</span>'
     admin_row = '<a href="/admin">&#9881; Admin Panel</a>' if session.get("admin") else ""
+    store_row = '<a href="/store">&#127978; Store Panel</a>' if session.get("store") else ""
     logout_row = ('<a href="/logout" style="color:#c62828">&#128682; Logout</a>'
                   if user else "")
-    drw = DRAWER.format(dname=dname, dlink=dlink, admin_row=admin_row, davatar=davatar,
+    drw = DRAWER.format(dname=dname, dlink=dlink, admin_row=admin_row, store_row=store_row, davatar=davatar,
                         logout_row=logout_row, shop_name=SHOP_NAME,
                         cat_links=cat_links, acct2=acc2,
                         wa=st_wa, wa_pretty=st_pretty, sup_email=st["email"],
@@ -948,11 +984,11 @@ CARD = """{% macro card(p) %}
   {% if p.desc %}<div class="desc">{{ p.desc }}</div>{% endif %}
   <div class="meta"><b>&#10004; Verified Product</b> &middot; {{ p.category }}</div>
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
-  <div class="addr">&#128205; {{ addr }}</div>
+  {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% else %}<div class="addr">&#128205; {{ addr }}</div>{% endif %}
   <div class="acts">
    {% if p.status=='available' %}
    <button class="btn cart" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-img="{{ p.imgs[0] if p.imgs else '' }}" onclick="addToCart(this)">+ Add to Cart</button>
-   <button class="btn wa" type="button" data-name="{{ p.name }}" data-price="{{ p.price }}" onclick="startBuy(this)">Buy Now</button>
+   <button class="btn wa" type="button" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" onclick="startBuy(this)">Buy Now</button>
    {% else %}
    <button class="btn cart" disabled>Out of Stock</button>
    {% endif %}
@@ -1009,7 +1045,7 @@ def home():
     user = current_user()
     q = (request.args.get("q") or "").strip()
     cat = (request.args.get("cat") or "").strip()
-    allp = get_products()
+    allp = attach_stores(get_products())
     flash = (request.args.get("ok") or "").strip()
     ferr = (request.args.get("err") or "").strip()
     if q or cat:
@@ -1072,6 +1108,7 @@ AUTH = """
   <button class="subm" type="submit">Login &#10003;</button>
  </form>
  <div class="sw">Naya user? <a href="/register{% if next %}?next={{ next|urlencode }}{% endif %}">Account banao</a></div>
+ <div class="sw">&#127978; Store hain? <a href="/store/login"><b>Store Panel me login karo</b></a></div>
  {% endif %}
 </div></div>
 """
@@ -1138,6 +1175,15 @@ PRODUCT = CARD + """
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
   {% if p.desc %}<p style="margin-top:10px;font-size:14px;color:#555;line-height:1.6">{{ p.desc }}</p>{% endif %}
   <div class="addr3" style="margin-top:12px;font-size:13px;color:#888">&#128205; {{ addr }}</div>
+  {% if store %}
+  <div style="margin-top:12px;border:1.5px solid #ffb300;background:#fff8e1;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.75;color:#4e342e">
+   <div style="font-size:14.5px">&#127978; <b>{{ store.name }}</b> ka Product</div>
+   <div>&#128100; Dukan Malik: <b>{{ store.owner }}</b></div>
+   <div>&#128222; <a href="tel:{{ store.phone }}" style="color:#1565c0;font-weight:bold">{{ store.phone }}</a> &mdash; call karke direct order karo</div>
+   <div>&#128205; {{ store.address }}</div>
+   <a href="https://maps.google.com/?q={{ store.address | urlencode }}" target="_blank" rel="noopener" style="color:#1565c0;font-weight:bold;text-decoration:none">&#128205; Map par dekho &#8599;</a>
+  </div>
+  {% endif %}
  </div>
  <div class="deliver">
   <b>&#128205; Delivery Address</b>
@@ -1156,7 +1202,7 @@ PRODUCT = CARD + """
 <div class="pdpbar">
  <button class="btn cart" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" data-img="{{ p.imgs[0] if p.imgs else '' }}" onclick="addToCart(this)">+ Add to Cart</button>
  <div class="qtybox"><button type="button" onclick="pqty(-1)" aria-label="kam karo">&minus;</button><span id="qval">1</span><button type="button" onclick="pqty(1)" aria-label="zyada karo">+</button></div>
- <button class="btn wa" data-name="{{ p.name }}" data-price="{{ p.price }}" onclick="startBuy(this)">Buy Now</button>
+ <button class="btn wa" data-id="{{ p.id }}" data-name="{{ p.name }}" data-price="{{ p.price }}" onclick="startBuy(this)">Buy Now</button>
 </div>
 {% else %}
 <div class="pdpbar">
@@ -1223,7 +1269,7 @@ ADMIN_LOGIN = """
   <div class="field"><label>Password</label><input type="password" name="password" required></div>
   <button class="subm" type="submit">Login</button>
  </form>
- <div class="sw"><a href="/">&#8592; Website par wapas</a></div>
+ <div class="sw"><a href="/">&#8592; Website par wapas</a> &nbsp;|&nbsp; <a href="/store/login">&#127978; Store Panel</a></div>
 </div></div>
 """
 
@@ -1239,6 +1285,9 @@ ADMIN = """
  </div>
  <div style="margin-top:10px">
   <a class="btn2" href="/admin/category" style="text-decoration:none;display:inline-block;margin-top:0;background:#2e7d32">&#10133; Add Category — Nayi Category Banayo &#8594;</a>
+ </div>
+ <div style="margin-top:10px">
+  <a class="btn2" href="/admin/stores" style="text-decoration:none;display:inline-block;margin-top:0;background:#00838f">&#127978; Add Store — Naya Store Account Banao (Store Panel) &#8594;</a>
  </div>
  <div style="margin-top:10px">
   <a class="btn2" href="/admin/orders" style="text-decoration:none;display:inline-block;margin-top:0;background:#ef6c00">&#128230; User Orders — Status Update Karo &#8594;</a>
@@ -1597,8 +1646,8 @@ function doPending(){
   document.getElementById('addrModal').classList.remove('open');
   if(!p) return;
   let items;
-  if(p.type === 'buy') items = [{name: p.name, price: p.price, qty: p.qty || 1, img: p.img || ''}];
-  else items = readCart().map(it => ({name: it.name, price: it.price, qty: it.qty, img: it.img || ''}));
+  if(p.type === 'buy') items = [{id: p.id || '', name: p.name, price: p.price, qty: p.qty || 1, img: p.img || ''}];
+  else items = readCart().map(it => ({id: it.id || '', name: it.name, price: it.price, qty: it.qty, img: it.img || ''}));
   if(!items.length){ alert('Cart khaali hai! Pehle kuch add karo.'); return; }
   openPay(items, p.type);
 }
@@ -1757,7 +1806,7 @@ function startBuy(btn){
   const qEl = document.getElementById('qval');
   const qty = qEl ? Math.max(1, Math.min(99, parseInt(qEl.textContent, 10) || 1)) : 1;
   const pim = (document.getElementById('pmain')||{}).src || '';
-  openAddr({type:'buy', name: btn.dataset.name, price: Number(btn.dataset.price), qty: qty, img: pim});
+  openAddr({type:'buy', id: btn.dataset.id || '', name: btn.dataset.name, price: Number(btn.dataset.price), qty: qty, img: pim});
 }
 /* ---- wishlist ---- */
 function readWish(){ try{ return JSON.parse(lsGet('harsh_wish')||'[]'); }catch(e){ return []; } }
@@ -2169,11 +2218,15 @@ def r_login():
 @app.get("/logout")
 def r_logout():
     was_admin = session.get("admin") is True
+    was_store = bool(session.get("store"))
     session.pop("uid", None)
     session.pop("admin", None)
     session.pop("admin_email", None)
+    session.pop("store", None)
     if was_admin:
         return redirect("/admin?ok=" + re.sub(r"\s+", "+", "Logout ho gaya — phir se login karo"))
+    if was_store:
+        return redirect("/store/login?ok=" + re.sub(r"\s+", "+", "Logout ho gaya"))
     return redirect("/?ok=Logout+ho+gaya")
 
 
@@ -2736,11 +2789,13 @@ def r_product(pid):
                           "<a class='btn order' style='display:inline-block;margin-top:14px' href='/'>Home par jao</a></div>",
                           title="Product", user=user)
         np = norm(p)
+        attach_stores([np])
         rel = [x for x in get_products()
                if x["category"].lower() == np["category"].lower() and x["id"] != np["id"]][:4]
+        attach_stores(rel)
         html = render_template_string(
             chrome(PRODUCT, title=np["name"][:60], user=user),
-            p=np, addr=ADDR, rel=rel)
+            p=np, addr=ADDR, rel=rel, store=np.get("store"))
         return html
     except Exception as e:
         print("product:", repr(e))
@@ -2806,7 +2861,8 @@ def r_otp_new():
                     img = ""
                 clean.append({"name": str(it.get("name", ""))[:120],
                               "price": max(0, int(float(it.get("price") or 0))),
-                              "qty": q, "img": img[:300000]})
+                              "qty": q, "img": img[:300000],
+                              "pid": str(it.get("id") or it.get("pid") or "")[:64]})
             except Exception:
                 continue
         if not clean:
@@ -2872,11 +2928,23 @@ def r_otp_verify():
             return {"ok": False, "err": "Galat OTP — dobara daalo"}
         u = d.users.find_one({"id": uid}) or {}
         a = o.get("address") or {}
+        items = o.get("items") or []
+        stores = []
+        try:
+            pids = [str(it.get("pid") or "") for it in items if it.get("pid")]
+            if pids:
+                for pr in d.products.find({"id": {"$in": pids}}, {"store_id": 1}):
+                    sid = str(pr.get("store_id") or "")
+                    if sid and sid not in stores:
+                        stores.append(sid)
+        except Exception:
+            stores = []
         doc = {"id": uuid.uuid4().hex, "uid": uid,
                "uname": u.get("name", ""), "uemail": o.get("email", ""),
                "phone": re.sub(r"\D", "", a.get("phone", ""))[:12],
                "name": a.get("name", ""), "address": a,
-               "items": o.get("items") or [],
+               "items": items,
+               "stores": stores,
                "subtotal": int(o.get("subtotal") or 0),
                "delivery": int(o.get("delivery") or DELIVERY_FEE),
                "total": int(o.get("total") or 0),
@@ -3404,6 +3472,405 @@ def r_health():
 @app.get("/__title__")
 def r_title():
     return {"title": "Home", "shop": SHOP}
+
+
+
+# ============================================================ STORE PANEL (multi-vendor)
+STORE_LOGIN = """
+<div class="authwrap"><div class="authcard">
+ <div class="ah"><div class="lg">&#127978; Store Panel</div><p>{{ shop_name }} — Dukan wale ke liye</p></div>
+ {% if ok %}<div class="flash" style="margin-bottom:14px">&#9989; {{ ok }}</div>{% endif %}
+ {% if err %}<div class="err">&#9888; {{ err }}</div>{% endif %}
+ <form method="post" action="/store/login">
+  <div class="field"><label>Store Email</label><input type="email" name="email" value="{{ v_email }}" required></div>
+  <div class="field"><label>Password</label><input type="password" name="password" required></div>
+  <button class="subm" type="submit">Store Login &#10000;</button>
+ </form>
+ <div class="sw"><a href="/">&#8592; Website par wapas</a> &nbsp;|&nbsp; Customer login <a href="/login">yahan</a></div>
+</div></div>
+"""
+
+ASTORES = """
+<div class="wrap" style="padding-top:20px;padding-bottom:60px">
+ <div class="flash">{% if aok %}&#9989; {{ aok }} &nbsp;|&nbsp; {% endif %}{% if aerr %}<span style="color:#c62828">&#9888; {{ aerr }}</span> &nbsp;|&nbsp; {% endif %}<a href="/admin" style="color:#1565c0;font-weight:bold">&#8592; Dashboard</a> &nbsp; <a href="/" style="color:#1565c0">View Site</a></div>
+ <h2 style="font-size:19px;margin:14px 0 4px">&#127978; Add Store — Naya Store Account</h2>
+ <p style="color:#666;font-size:13.5px;margin-bottom:14px">Har dukan ke liye ek account banao. Banate hi <b>email + password</b> neeche list me dikh jayega — wahi dukan wale ko do, wo <b>/store/login</b> par login karke apne products khud add karega aur apne orders dekhega.</p>
+ <div class="form">
+  <form method="post" action="/admin/stores">
+   <div class="grid2">
+    <div class="f"><label>Dukan ka Name *</label><input type="text" name="name" placeholder="jaise: Sharma Milk Center" required></div>
+    <div class="f"><label>Dukan ka Malik (Owner) Name *</label><input type="text" name="owner" placeholder="jaise: Ramesh Sharma" required></div>
+    <div class="f"><label>Contact Number *</label><input type="tel" name="phone" placeholder="10-digit mobile number" required></div>
+    <div class="f"><label>Email (login ke liye) *</label><input type="email" name="email" placeholder="store@email.com" required></div>
+   </div>
+   <div class="f" style="margin-top:10px"><label>Dukan ka Current Address *</label><textarea name="address" rows="2" placeholder="gali/mohalla, post, district, state — pin ke saath" required></textarea></div>
+   <button class="btn2" type="submit">&#128193; Store Account Banao</button>
+  </form>
+ </div>
+
+ <h2 style="font-size:19px;margin:24px 0 10px">&#128188; Stores ({{ stores|length }})</h2>
+ {% for s in stores %}
+ <div class="addrbox" style="border-left-color:#00838f;padding:14px 16px;margin-bottom:12px">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+   <div style="min-width:250px">
+    <b style="font-size:16px">&#127978; {{ s.name }}</b><br>
+    &#128100; Malik: <b>{{ s.owner }}</b><br>
+    &#128222; <b>{{ s.phone }}</b> &nbsp;|&nbsp; &#128231; {{ s.email }}<br>
+    &#128205; {{ s.address }}<br>
+    &#128196; Login: <a href="/store/login" style="color:#1565c0">/store/login</a>
+   </div>
+   <div style="flex:1;min-width:230px;background:#f7f7fb;border-radius:8px;padding:10px 12px;font-size:13.5px;line-height:1.8">
+    &#128273; Password: <b style="font-size:16px;letter-spacing:1px">{{ s.password }}</b><br>
+    &#128230; Products: <b>{{ s.np }}</b> &nbsp;|&nbsp; Orders: <b>{{ s.no }}</b><br>
+    <span style="color:#888">Ye password dukan wale ko bhejo — wo isi se login karega.</span>
+   </div>
+  </div>
+ </div>
+ {% else %}
+ <p style="color:#888">Abhi koi store nahi. Upar wale form se pehla store banao.</p>
+ {% endfor %}
+</div>
+"""
+
+STORE = """
+<div class="wrap" style="padding-top:20px;padding-bottom:60px">
+ <div class="flash">{% if sok %}&#9989; {{ sok }} &nbsp;|&nbsp; {% endif %}{% if serr %}<span style="color:#c62828">&#9888; {{ serr }}</span> &nbsp;|&nbsp; {% endif %}Logged in as <b>&#127978; {{ s.name }}</b> ({{ s.owner }}) &nbsp; <a href="/logout" style="color:#c62828;font-weight:bold">Logout</a> &nbsp; <a href="/" style="color:#1565c0">View Site</a></div>
+
+ <div class="addrbox" style="border-left-color:#00838f;padding:12px 16px;margin-top:14px;font-size:13.5px;line-height:1.8">
+  &#127978; <b>{{ s.name }}</b> &nbsp;|&nbsp; &#128100; {{ s.owner }} &nbsp;|&nbsp; &#128222; <b>{{ s.phone }}</b> &nbsp;|&nbsp; &#128231; {{ s.email }}<br>
+  &#128205; {{ s.address }}<br>
+  <span style="color:#888">Aapke products par buyers ko yahi info dikhegi (product page par box me).</span>
+ </div>
+
+ <div style="margin-top:12px">
+  <a class="btn2" href="/store/orders" style="text-decoration:none;display:inline-block;margin-top:0;background:#ef6c00">&#128230; User Orders{% if n_orders %} ({{ n_orders }}){% endif %} — Kitne order aaye, status update karo &#8594;</a>
+ </div>
+
+ <div class="stats">
+  <div class="sc"><div class="n">{{ prods|length }}</div><div class="l">MY PRODUCTS</div></div>
+  <div class="sc ok"><div class="n">{{ n_orders }}</div><div class="l">USER ORDERS</div></div>
+ </div>
+
+ <h2 style="font-size:20px;margin:24px 0 14px">&#10133; Add New Product (apna bechne ke liye)</h2>
+ <div class="form">
+ <form method="post" action="/store/add" id="pform">
+  <div class="grid2">
+   <div class="f"><label>Product Name *</label><input type="text" name="name" id="pname" placeholder="jaise: Amul Butter1kg" required></div>
+   <div class="f"><label>Category *</label>
+    <select name="category" required style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:9px;font-size:15px;background:#fff;font-family:inherit;color:#222">
+      <option value="" disabled selected>&#8212; Category select karo &#8212;</option>
+      {% for c in cats %}<option value="{{ c.name }}">{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+    </select>
+   </div>
+   <div class="f"><label>Selling Price (Rs) *</label><input type="number" name="price" id="pprice" min="1" required></div>
+   <div class="f"><label>MRP (Rs) — optional</label><input type="number" name="mrp" min="0" placeholder="jaise999"></div>
+   <div class="f"><label>Star Rating</label>
+    <select name="rating">
+     <option value="">— koi stars nahi —</option>
+     {% for r in [5,4,3,2,1] %}<option value="{{ r }}">{{ '★'*r }}</option>{% endfor %}
+    </select>
+   </div>
+   <div class="f"><label>Status *</label>
+    <select name="status"><option value="available" selected>&#9989; Available</option><option value="oos">&#10060; Out of Stock</option></select>
+   </div>
+  </div>
+  <div class="f" style="margin-top:10px"><label>Description</label><textarea name="desc" rows="2" placeholder="chhota sa detail"></textarea></div>
+  <div class="f"><label>&#128247; Product Photos — ek saath5 tak</label>
+   <input type="file" id="pimgs" name="imgs" accept="image/*" multiple>
+   <input type="hidden" name="images" id="images_json">
+   <div id="prevs" class="prevs"></div>
+  </div>
+  <button class="btn2" type="submit">&#128193; Publish Product</button>
+ </form>
+ </div>
+
+ <h2 style="font-size:20px;margin:28px 0 12px">My Products ({{ prods|length }})</h2>
+ {% if prods %}
+ <table class="ptable">
+  <tr><th>Photo</th><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th style="text-align:center">Actions</th></tr>
+  {% for x in prods %}
+  <tr>
+   <td class="thumbc">{% if x.imgs %}<img src="{{ x.imgs[0] }}">{% else %}&#128722;{% endif %}</td>
+   <td><b>{{ x.name }}</b></td>
+   <td>{{ x.category }}</td>
+   <td><b>&#8377;{{ x.price }}</b>{% if x.mrp and x.mrp>x.price %} <s style="color:#999">&#8377;{{ x.mrp }}</s>{% endif %}</td>
+   <td><span class="st {{ 'av' if x.status=='available' else 'oos' }}">{{ '✅ Available' if x.status=='available' else '❌ Out of Stock' }}</span></td>
+   <td class="acts2">
+    <form method="post" action="/store/del" onsubmit="return confirm('Ye product delete kar dein?')"><input type="hidden" name="id" value="{{ x.id }}"><button class="sm d" type="submit">&#128465; Delete</button></form>
+   </td>
+  </tr>
+  {% endfor %}
+ </table>
+ {% else %}<p style="color:#888">Abhi aapne koi product add nahi kiya. Upar wale form se pehla product publish karo.</p>{% endif %}
+</div>
+"""
+
+SORDERS = """
+<div class="wrap" style="padding-top:20px;padding-bottom:60px">
+ <div class="flash">{% if aok %}&#9989; {{ aok }} &nbsp;|&nbsp; {% endif %}{% if aerr %}<span style="color:#c62828">&#9888; {{ aerr }}</span> &nbsp;|&nbsp; {% endif %}<a href="/store" style="color:#1565c0;font-weight:bold">&#8592; Store Panel</a> &nbsp; <a href="/" style="color:#1565c0">View Site</a></div>
+ <h2 style="font-size:19px;margin:14px 0 4px">&#128230; User Orders ({{ orders|length }})</h2>
+ <p style="color:#666;font-size:13.5px;margin-bottom:14px">Sirf <b>aapke store</b> ke products ke orders yahan dikhte hain. Status update karo — user <b>My Orders</b> me live dekh payega (Flipkart jaisa).</p>
+ {% for o in orders %}
+ <div style="background:#fff;border-radius:12px;padding:14px 16px;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.08)">
+  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+   <b>#{{ o.oid }} &middot; {{ o.date }}</b>
+   <span class="ostep" style="background:{{ o.chip_bg }}">{{ o.status_label }}</span>
+  </div>
+  <div style="font-size:13.5px;color:#555;margin:6px 0">{{ o.uname }} &middot; {{ o.uemail }} &nbsp;&#128222; {{ o.phone }}</div>
+  {% for it in o.prods %}<div style="font-size:14px;color:#444;padding:2px 0">&#128230; {{ it.qty }} &times; {{ it.name }} &#8212; &#8377;{{ it.price * it.qty }}</div>{% endfor %}
+  <div style="font-size:14px;margin-top:6px">{% if o.subtotal is not none %}Items &#8377;{{ o.subtotal }} + Delivery &#8377;{{ o.delivery }} = {% endif %}<b>Total &#8377;{{ o.total }}</b> &nbsp;|&nbsp; {{ o.payment }}</div>
+  <div style="font-size:12.5px;color:#888;border-top:1px dashed #eee;margin-top:8px;padding-top:8px">&#128205; {{ o.name }}, {{ o.flat }}, {{ o.post }} &#8212; Pin {{ o.pin }}, {{ o.district }}, {{ o.state }}</div>
+  <div style="font-size:12.5px;color:#888;margin-top:4px">Timeline: {{ o.tl }}</div>
+  <form method="post" action="/store/orderstatus" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
+   <input type="hidden" name="id" value="{{ o.rid }}">
+   <select name="status" style="padding:8px 10px;border-radius:8px;border:1.5px solid #ddd;font-family:inherit;font-size:14px">
+    <option value="confirmed" {{ 'selected' if o.status=='confirmed' else '' }}>&#9989; Order Confirmed</option>
+    <option value="shipped" {{ 'selected' if o.status=='shipped' else '' }}>&#128666; Shipped</option>
+    <option value="out" {{ 'selected' if o.status=='out' else '' }}>&#128665; Out For Delivery</option>
+    <option value="delivered" {{ 'selected' if o.status=='delivered' else '' }}>&#128230; Delivered</option>
+   </select>
+   <button type="submit" style="background:#1565c0;color:#fff;padding:9px 16px;border:0;border-radius:8px;font-weight:bold;cursor:pointer;font-family:inherit">Status Update &#10003;</button>
+  </form>
+ </div>
+ {% else %}
+ <p style="color:#888">Abhi aapke store ke products ka koi order nahi aaya.</p>
+ {% endfor %}
+</div>
+"""
+
+
+def _gen_store_pw():
+    return secrets.token_urlsafe(9).replace("-", "").replace("_", "")[:10]
+
+
+@app.route("/store/login", methods=["GET", "POST"])
+def r_store_login():
+    if request.method == "GET":
+        if current_store():
+            return redirect("/store")
+        return chrome(render_template_string(
+            STORE_LOGIN, err="", ok=(request.args.get("ok") or ""),
+            v_email="", shop_name=SHOP), title="Store Login")
+    email = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+    s = db().stores.find_one({"email": email}) if email else None
+    if s and str(s.get("password") or "") == password:
+        session["store"] = s["_id"]
+        return redirect("/store")
+    return chrome(render_template_string(
+        STORE_LOGIN, err="Galat email ya password!", ok="", v_email=email,
+        shop_name=SHOP), title="Store Login")
+
+
+@app.get("/store")
+def r_store_home():
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    try:
+        seed_if_needed()
+        d = db()
+        ps = [norm(p) for p in d.products.find({"store_id": s["_id"]}).sort("created_at", -1)]
+        n_orders = d.orders.count_documents({"stores": s["_id"]})
+        cats = get_cats()
+        blank = {"id": "", "name": "", "price": "", "mrp": "", "category": "",
+                 "rating": 0, "status": "available", "desc": "", "imgs": []}
+        html = render_template_string(
+            ADMIN_CSS + STORE, s=s, p=blank, prods=ps, cats=cats, n_orders=n_orders,
+            sok=(request.args.get("ok") or ""), serr=(request.args.get("err") or ""))
+        return chrome(html, title="Store Panel", user=current_user())
+    except Exception as e:
+        print("store_home:", repr(e))
+        return chrome("<div class='wrap' style='padding:40px0'><h2>Store panel load nahi hua — refresh karo</h2></div>",
+                      title="Store Panel")
+
+
+@app.post("/store/add")
+def r_store_add():
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    f = request.form
+    name = (f.get("name") or "").strip()
+    if not name:
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Name zaroori hai"))
+    try:
+        price = int(float(f.get("price") or 0))
+        mrp = int(float(f.get("mrp") or 0) or 0)
+    except ValueError:
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Price number me daalo"))
+    if price <= 0:
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Selling price zaroori hai"))
+    status = f.get("status") if f.get("status") in ("available", "oos") else "available"
+    desc = (f.get("desc") or "").strip()
+    category = (f.get("category") or "").strip() or "General"
+    try:
+        rating = int(f.get("rating") or 0)
+    except ValueError:
+        rating = 0
+    if rating < 0 or rating > 5:
+        rating = 0
+    raw = f.get("images") or "[]"
+    try:
+        imgs = [u for u in json.loads(raw) if isinstance(u, str) and u.startswith("data:image/")][:5]
+    except Exception:
+        imgs = []
+    tg_files, tg_warn = tg_store_and_notify(name, price, mrp, category, status, imgs, "add")
+    doc = {"id": uuid.uuid4().hex, "name": name, "price": price, "mrp": mrp,
+           "category": category, "rating": rating, "status": status, "desc": desc,
+           "store_id": s["_id"], "created_at": dt.datetime.utcnow()}
+    if tg_files:
+        doc["tg"] = tg_files
+    elif imgs:
+        doc["images"] = imgs
+        doc["image"] = imgs[0]
+    db().products.insert_one(doc)
+    return redirect("/store?ok=" + re.sub(r"\s+", "+", f"{name} publish ho gaya — {status}"))
+
+
+@app.post("/store/del")
+def r_store_del():
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    pid = (request.form.get("id") or "").strip()
+    try:
+        db().products.delete_one({"$and": [_pid_q(pid), {"store_id": s["_id"]}]})
+        return redirect("/store?ok=" + re.sub(r"\s+", "+", "Product delete ho gaya"))
+    except Exception:
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Delete fail — try again"))
+
+
+@app.get("/store/orders")
+def r_store_orders():
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    try:
+        seed_if_needed()
+        d = db()
+        own_pids = {str(p.get("id") or "") for p in d.products.find({"store_id": s["_id"]}, {"id": 1})}
+        rows = list(d.orders.find({"stores": s["_id"]}).sort("created_at", -1).limit(200))
+        labels = {"confirmed": "&#9989; Order Confirmed", "shipped": "&#128666; Shipped",
+                  "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered"}
+        orders = []
+        for o in rows:
+            st = str(o.get("status") or "confirmed")
+            if st == "placed":
+                st = "confirmed"
+            tl = [t.get("s", "") for t in (o.get("timeline") or []) if isinstance(t, dict)]
+            tl_s = " &#8594; ".join(tl) if tl else "confirmed"
+            created = o.get("created_at")
+            try:
+                date_s = created.strftime("%d %b %Y, %I:%M %p")
+            except Exception:
+                date_s = "—"
+            a = o.get("address") or {}
+            items = o.get("items") or []
+            stores = [str(x) for x in (o.get("stores") or [])]
+            if len(stores) > 1:
+                items = [it for it in items if str(it.get("pid") or "") in own_pids]
+            orders.append({
+                "rid": str(o.get("id") or o.get("_id")),
+                "oid": str(o.get("id") or "")[:8],
+                "date": date_s,
+                "uname": o.get("uname") or "—",
+                "uemail": o.get("uemail") or "—",
+                "phone": o.get("phone") or a.get("phone") or "—",
+                "prods": items,
+                "subtotal": o.get("subtotal"), "delivery": o.get("delivery"),
+                "total": int(o.get("total") or 0),
+                "payment": "&#128176; Cash on Delivery" if o.get("payment") == "cod" else "&#128172; WhatsApp",
+                "name": a.get("name") or o.get("name") or "",
+                "flat": a.get("flat", ""), "post": a.get("post", ""),
+                "pin": a.get("pin", ""), "district": a.get("district", ""),
+                "state": a.get("state", ""),
+                "status": st, "status_label": labels.get(st, st),
+                "chip_bg": "#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd",
+                "tl": tl_s})
+        html = render_template_string(
+            chrome(ADMIN_CSS + SORDERS, title="Store Orders", user=current_user()),
+            orders=orders,
+            aok=(request.args.get("ok") or ""),
+            aerr=(request.args.get("err") or ""))
+        return html
+    except Exception as e:
+        print("store_orders:", repr(e))
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Orders load nahi hue"))
+
+
+@app.post("/store/orderstatus")
+def r_store_orderstatus():
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    oid = (request.form.get("id") or "").strip()
+    st = request.form.get("status") or ""
+    if st not in ("confirmed", "shipped", "out", "delivered"):
+        return redirect("/store/orders?err=" + re.sub(r"\s+", "+", "Status galat hai"))
+    try:
+        d = db()
+        q = {"$or": [{"id": oid}, {"_id": oid}]}
+        o = d.orders.find_one(q)
+        if not o or s["_id"] not in [str(x) for x in (o.get("stores") or [])]:
+            return redirect("/store/orders?err=" + re.sub(r"\s+", "+", "Ye order aapke store ka nahi hai"))
+        upd = {"status": st}
+        cur = str(o.get("status") or "confirmed")
+        if st != cur:
+            tl = [t for t in (o.get("timeline") or []) if isinstance(t, dict)]
+            if not any(t.get("s") == st for t in tl):
+                tl.append({"s": st, "t": dt.datetime.utcnow()})
+            upd["timeline"] = tl
+        d.orders.update_one(q, {"$set": upd})
+        return redirect("/store/orders?ok=" + re.sub(r"\s+", "+", f"Status update ho gaya: {st}"))
+    except Exception as e:
+        print("store_orderstatus:", repr(e))
+        return redirect("/store/orders?err=" + re.sub(r"\s+", "+", "Update fail — try again"))
+
+
+@app.route("/admin/stores", methods=["GET", "POST"])
+def r_admin_stores():
+    if not admin_logged():
+        return redirect("/admin")
+    if request.method == "POST":
+        f = request.form
+        name = (f.get("name") or "").strip()
+        owner = (f.get("owner") or "").strip()
+        phone = re.sub(r"\D", "", f.get("phone") or "")[:12]
+        email = (f.get("email") or "").strip().lower()
+        address = (f.get("address") or "").strip()
+        if not (name and owner and address and "@" in email):
+            return redirect("/admin/stores?err=" + re.sub(r"\s+", "+", "Saari field bharo (name, malik, phone, email, address)"))
+        if len(phone) < 10:
+            return redirect("/admin/stores?err=" + re.sub(r"\s+", "+", "Phone me10-digit number daalo"))
+        d = db()
+        if d.stores.find_one({"email": email}):
+            return redirect("/admin/stores?err=" + re.sub(r"\s+", "+", "Ye email pehle se store me hai"))
+        sid = uuid.uuid4().hex
+        d.stores.insert_one({"_id": sid, "name": name, "owner": owner, "phone": phone,
+                             "email": email, "address": address,
+                             "password": _gen_store_pw(), "created_at": dt.datetime.utcnow()})
+        return redirect("/admin/stores?ok=" + re.sub(r"\s", "+", f"Store ban gaya: {name} — password list me niche hai"))
+    try:
+        seed_if_needed()
+        d = db()
+        stores = []
+        for s in d.stores.find().sort("created_at", -1):
+            stores.append({
+                "_id": s["_id"], "name": s.get("name", ""), "owner": s.get("owner", ""),
+                "phone": s.get("phone", ""), "email": s.get("email", ""),
+                "address": s.get("address", ""), "password": s.get("password", ""),
+                "np": d.products.count_documents({"store_id": s["_id"]}),
+                "no": d.orders.count_documents({"stores": s["_id"]})})
+        html = render_template_string(
+            chrome(ADMIN_CSS + ASTORES, title="Stores", user=current_user()),
+            stores=stores,
+            aok=(request.args.get("ok") or ""),
+            aerr=(request.args.get("err") or ""))
+        return html
+    except Exception as e:
+        print("admin_stores:", repr(e))
+        return redirect("/admin?err=" + re.sub(r"\s+", "+", "Stores load nahi hue"))
 
 
 if __name__ == "__main__":
