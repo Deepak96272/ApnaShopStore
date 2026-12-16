@@ -1362,11 +1362,12 @@ ADMIN = """
  <h2 style="font-size:20px;margin:28px 012px">Products ({{ prods|length }})</h2>
  {% if prods %}
  <table class="ptable">
-  <tr><th>Photo</th><th>Name</th><th>Category</th><th>Price</th><th>Rating</th><th>Status</th><th style="text-align:center">Actions</th></tr>
+  <tr><th>Photo</th><th>Name</th><th>Store</th><th>Category</th><th>Price</th><th>Rating</th><th>Status</th><th style="text-align:center">Actions</th></tr>
   {% for x in prods %}
   <tr>
    <td class="thumbc">{% if x.imgs %}<img src="{{ x.imgs[0] }}">{% else %}&#128722;{% endif %}</td>
    <td><b>{{ x.name }}</b></td>
+   <td>{{ x.store }}</td>
    <td>{{ x.category }}</td>
    <td><b>&#8377;{{ x.price }}</b>{% if x.mrp and x.mrp>x.price %} <s style="color:#999">&#8377;{{ x.mrp }}</s>{% endif %}</td>
    <td>{% if x.rating %}{{ '★'*x.rating }}{% else %}—{% endif %}</td>
@@ -2290,6 +2291,17 @@ def admin_logged():
     return session.get("admin") is True
 
 
+def attach_store_names(prods):
+    try:
+        smap = {str(s["_id"]): (s.get("name") or "Store")
+                for s in db().stores.find({}, {"name": 1})}
+    except Exception:
+        smap = {}
+    for x in prods:
+        x["store"] = smap.get(str(x.get("store_id") or ""), "Main Shop")
+    return prods
+
+
 @app.route("/admin", methods=["GET", "POST"])
 @app.route("/admin/login", methods=["GET", "POST"])
 def r_admin():
@@ -2302,7 +2314,7 @@ def r_admin():
         try:
             seed_if_needed()
             d = db()
-            ps = [norm(p) for p in d.products.find().sort("created_at", -1)]
+            ps = attach_store_names([norm(p) for p in d.products.find().sort("created_at", -1)])
             s_total = len(ps)
             s_av = sum(1 for x in ps if x["status"] == "available")
             s_oos = s_total - s_av
@@ -2776,7 +2788,7 @@ def r_admin_edit(pid):
         if not p:
             return redirect("/admin?err=Product+nahi+mila")
         np = norm(p)
-        ps = [norm(x) for x in db().products.find().sort("created_at", -1)]
+        ps = attach_store_names([norm(x) for x in db().products.find().sort("created_at", -1)])
         s_total = len(ps)
         s_av = sum(1 for x in ps if x["status"] == "available")
         s_oos = s_total - s_av
@@ -3718,36 +3730,39 @@ STORE = """
   <div class="sc ok"><div class="n">{{ n_orders }}</div><div class="l">USER ORDERS</div></div>
  </div>
 
- <h2 style="font-size:20px;margin:24px 0 14px">&#10133; Add New Product (apna bechne ke liye)</h2>
+ <h2 style="font-size:20px;margin:24px 0 14px">{% if p.id %}&#9998; Edit Product: {{ p.name }}{% else %}&#10133; Add New Product (apna bechne ke liye){% endif %}</h2>
  <div class="form">
  <form method="post" action="/store/add" id="pform">
+  <input type="hidden" name="id" value="{{ p.id }}">
   <div class="grid2">
-   <div class="f"><label>Product Name *</label><input type="text" name="name" id="pname" placeholder="jaise: Amul Butter1kg" required></div>
+   <div class="f"><label>Product Name *</label><input type="text" name="name" id="pname" value="{{ p.name }}" placeholder="jaise: Amul Butter1kg" required></div>
    <div class="f"><label>Category *</label>
     <select name="category" required style="width:100%;padding:12px;border:1.5px solid #ddd;border-radius:9px;font-size:15px;background:#fff;font-family:inherit;color:#222">
-      <option value="" disabled selected>&#8212; Category select karo &#8212;</option>
-      {% for c in cats %}<option value="{{ c.name }}">{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+      <option value="" disabled {{ 'selected' if not p.category else '' }}>&#8212; Category select karo &#8212;</option>
+      {% for c in cats %}<option value="{{ c.name }}" {{ 'selected' if p.category == c.name else '' }}>{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+      {% if p.category and p.category not in (cats | map(attribute='name') | list) %}<option value="{{ p.category }}" selected>{{ p.category }}</option>{% endif %}
     </select>
    </div>
-   <div class="f"><label>Selling Price (Rs) *</label><input type="number" name="price" id="pprice" min="1" required></div>
-   <div class="f"><label>MRP (Rs) — optional</label><input type="number" name="mrp" min="0" placeholder="jaise999"></div>
+   <div class="f"><label>Selling Price (Rs) *</label><input type="number" name="price" id="pprice" value="{{ p.price or '' }}" min="1" required></div>
+   <div class="f"><label>MRP (Rs) — optional</label><input type="number" name="mrp" value="{{ p.mrp or '' }}" min="0" placeholder="jaise999"></div>
    <div class="f"><label>Star Rating</label>
     <select name="rating">
      <option value="">— koi stars nahi —</option>
-     {% for r in [5,4,3,2,1] %}<option value="{{ r }}">{{ '★'*r }}</option>{% endfor %}
+     {% for r in [5,4,3,2,1] %}<option value="{{ r }}" {{ 'selected' if p.rating==r }}>{{ '★'*r }}</option>{% endfor %}
     </select>
    </div>
    <div class="f"><label>Status *</label>
-    <select name="status"><option value="available" selected>&#9989; Available</option><option value="oos">&#10060; Out of Stock</option></select>
+    <select name="status"><option value="available" {{ 'selected' if p.status=='available' }}>&#9989; Available</option><option value="oos" {{ 'selected' if p.status=='oos' }}>&#10060; Out of Stock</option></select>
    </div>
   </div>
-  <div class="f" style="margin-top:10px"><label>Description</label><textarea name="desc" rows="2" placeholder="chhota sa detail"></textarea></div>
+  <div class="f" style="margin-top:10px"><label>Description</label><textarea name="desc" rows="2" placeholder="chhota sa detail">{{ p.desc }}</textarea></div>
   <div class="f"><label>&#128247; Product Photos — ek saath5 tak</label>
    <input type="file" id="pimgs" name="imgs" accept="image/*" multiple>
    <input type="hidden" name="images" id="images_json">
    <div id="prevs" class="prevs"></div>
   </div>
-  <button class="btn2" type="submit">&#128193; Publish Product</button>
+  <button class="btn2" type="submit">&#128193; {{ 'Update' if p.id else 'Publish' }} Product</button>
+  {% if p.id %}<a class="btn2 ghost" href="/store">&#10005; Cancel Edit</a>{% endif %}
  </form>
  </div>
 
@@ -3763,6 +3778,7 @@ STORE = """
    <td><b>&#8377;{{ x.price }}</b>{% if x.mrp and x.mrp>x.price %} <s style="color:#999">&#8377;{{ x.mrp }}</s>{% endif %}</td>
    <td><span class="st {{ 'av' if x.status=='available' else 'oos' }}">{{ '✅ Available' if x.status=='available' else '❌ Out of Stock' }}</span></td>
    <td class="acts2">
+    <form method="post" action="/store/edit/{{ x.id }}"><button class="sm e" type="submit">&#9998; Edit</button></form>
     <form method="post" action="/store/del" onsubmit="return confirm('Ye product delete kar dein?')"><input type="hidden" name="id" value="{{ x.id }}"><button class="sm d" type="submit">&#128465; Delete</button></form>
    </td>
   </tr>
@@ -3883,6 +3899,30 @@ def r_store_add():
         imgs = [u for u in json.loads(raw) if isinstance(u, str) and u.startswith("data:image/")][:5]
     except Exception:
         imgs = []
+    pid = (f.get("id") or "").strip()
+    if pid:
+        upd = {"name": name, "price": price, "mrp": mrp,
+               "category": category, "rating": rating, "status": status, "desc": desc}
+        unset = {}
+        if imgs:
+            tg_files, tg_warn = tg_store_and_notify(name, price, mrp, category, status, imgs, "update")
+            if tg_files:
+                upd["tg"] = tg_files
+                unset = {"images": "", "image": ""}
+            else:
+                upd["images"] = imgs
+                upd["image"] = imgs[0]
+        try:
+            q = {"$and": [_pid_q(pid), {"store_id": s["_id"]}]}
+            if unset:
+                res = db().products.update_one(q, {"$set": upd, "$unset": unset})
+            else:
+                res = db().products.update_one(q, {"$set": upd})
+            if not res.matched_count:
+                return redirect("/store?err=" + re.sub(r"\s+", "+", "Product nahi mila"))
+            return redirect("/store?ok=" + re.sub(r"\s+", "+", f"{name} update ho gaya"))
+        except Exception:
+            return redirect("/store?err=" + re.sub(r"\s+", "+", "Update fail — try again"))
     tg_files, tg_warn = tg_store_and_notify(name, price, mrp, category, status, imgs, "add")
     doc = {"id": uuid.uuid4().hex, "name": name, "price": price, "mrp": mrp,
            "category": category, "rating": rating, "status": status, "desc": desc,
@@ -3907,6 +3947,28 @@ def r_store_del():
         return redirect("/store?ok=" + re.sub(r"\s+", "+", "Product delete ho gaya"))
     except Exception:
         return redirect("/store?err=" + re.sub(r"\s+", "+", "Delete fail — try again"))
+
+
+@app.post("/store/edit/<pid>")
+def r_store_edit(pid):
+    s = current_store()
+    if not s:
+        return redirect("/store/login")
+    try:
+        p = db().products.find_one({"$and": [_pid_q(pid), {"store_id": s["_id"]}]})
+        if not p:
+            return redirect("/store?err=" + re.sub(r"\s+", "+", "Product nahi mila"))
+        np = norm(p)
+        ps = [norm(x) for x in db().products.find({"store_id": s["_id"]}).sort("created_at", -1)]
+        n_orders = db().orders.count_documents({"stores": s["_id"]})
+        cats = get_cats()
+        html = render_template_string(
+            ADMIN_CSS + STORE, s=s, p=np, prods=ps, cats=cats, n_orders=n_orders,
+            sok="", serr="")
+        return chrome(html, title="Store Panel", user=current_user())
+    except Exception as e:
+        print("store_edit:", repr(e))
+        return redirect("/store?err=" + re.sub(r"\s+", "+", "Edit load nahi hua"))
 
 
 @app.get("/store/orders")
