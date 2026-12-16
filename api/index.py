@@ -57,6 +57,25 @@ app = Flask(__name__)
 
 SESSION_DAYS = 30
 SESSION_COOKIE = "sid"
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def to_ist(x):
+    """Naive UTC datetime (storage) -> IST. Aware datetime -> convert."""
+    if x is None:
+        return None
+    if not isinstance(x, dt.datetime):
+        return x
+    if x.tzinfo is None:
+        x = x.replace(tzinfo=dt.timezone.utc)
+    return x.astimezone(IST)
+
+
+def fmt_ist(x, fmt):
+    try:
+        return to_ist(x).strftime(fmt)
+    except Exception:
+        return ""
 
 
 @app.before_request
@@ -520,7 +539,7 @@ def tg_store_and_notify(name, price, mrp, category, status, data_imgs, event):
     if not TG_TOKEN:
         return tg_files, "telegram not configured"
     try:
-        stamp = dt.datetime.now().strftime("%d %b %Y, %I:%M %p")
+        stamp = fmt_ist(dt.datetime.now(dt.timezone.utc), "%d %b %Y, %I:%M %p")
         head = "✅ Product update" if event == "update" else "✅ Naya product add"
         base = (f"{head} — ApnaShopStore\n"
                 f"📦 {name} — Rs.{price}" + (f" (MRP Rs.{mrp})" if mrp and mrp > price else "") +
@@ -984,6 +1003,7 @@ CARD = """{% macro card(p) %}
   {% if p.desc %}<div class="desc">{{ p.desc }}</div>{% endif %}
   <div class="meta"><b>&#10004; Verified Product</b> &middot; {{ p.category }}</div>
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
+  <div class="meta" style="color:#6a1b9a;font-weight:700">&#8617;&#65039; 3 Day (72h) Return or Replacement</div>
   {% if p.store %}<div class="addr">&#127978; {{ p.store.name }} &middot; &#128222; {{ p.store.phone }}</div>{% else %}<div class="addr">&#128205; {{ addr }}</div>{% endif %}
   <div class="acts">
    {% if p.status=='available' %}
@@ -1173,6 +1193,7 @@ PRODUCT = CARD + """
   </div>
   <div class="meta" style="margin-top:10px"><b>&#10004; Verified Product</b> &middot; {{ p.category }}</div>
   <div class="meta"><span class="dot {{ 'ok' if p.status=='available' else 'no' }}"></span>{{ 'Available Now' if p.status=='available' else 'Out of Stock' }}</div>
+  <div class="meta" style="color:#6a1b9a;font-weight:700">&#8617;&#65039; 3 Day (72h) Return or Replacement</div>
   {% if p.desc %}<p style="margin-top:10px;font-size:14px;color:#555;line-height:1.6">{{ p.desc }}</p>{% endif %}
   <div class="addr3" style="margin-top:12px;font-size:13px;color:#888">&#128205; {{ addr }}</div>
   {% if store %}
@@ -1240,7 +1261,7 @@ ORDERS = """
    {% else %}<div class="oimg2 oimgph2">&#128230;</div>{% endif %}
    <div style="flex:1;min-width:0">
     <div class="onm2">{{ first.name if first else 'Order' }}{% if o.prods|length > 1 %} <span class="omore2">+{{ o.prods|length - 1 }} more</span>{% endif %}</div>
-    <div class="oeta2">Delivery by <b>{{ o.eta }}</b></div>
+    <div class="oeta2">{% if o.status=='cancelled' %}<span style="color:#c62828;font-weight:700">&#10060; Order Cancelled</span>{% else %}Delivery by <b>{{ o.eta }}</b>{% endif %}</div>
    </div>
    <span class="oarrow2">&rsaquo;</span>
   </div>
@@ -1666,7 +1687,7 @@ function openPay(items, ptype){
   document.getElementById('paySub').textContent = '\u20b9' + paySub;
   document.getElementById('payTot').textContent = '\u20b9' + (paySub + 40);
   const eta = new Date(Date.now() + 5 * 86400000);
-  document.getElementById('payEta').textContent = eta.toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
+  document.getElementById('payEta').textContent = eta.toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
   const a = readAddr() || {};
   document.getElementById('payAddr').innerHTML = '&#128205; <b>' + esc(a.name || '') + '</b>, ' +
     esc(a.flat || '') + ', ' + esc(a.post || '') + ' &#8212; Pin ' + esc(a.pin || '') + ', ' +
@@ -1709,12 +1730,12 @@ function verifyOtp(){
   .then(r => r.json()).then(j => {
     if(!j.ok){ showOtpErr(j.err || 'Galat OTP — dobara try karo'); return; }
     if(payType === 'cart'){ writeCart([]); paintBadge(); }
-    const eta = new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
+    const eta = new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
     document.getElementById('doneTxt').innerHTML =
       'Order ID: <b>#' + esc(String(j.oid12 || '').slice(0, 12) || String(j.oid || '').slice(0, 8)) + '</b><br>' +
       'Payment: <b>Cash on Delivery</b><br>Total: <b>&#8377;' + (paySub + 40) + '</b>';
     document.getElementById('doneEta').innerHTML = '&#128230; Delivery by <b>' + eta + '</b>';
-    document.getElementById('doneDate').textContent = new Date().toLocaleDateString('en-GB');
+    document.getElementById('doneDate').textContent = new Date().toLocaleDateString('en-GB', {timeZone:'Asia/Kolkata'});
     document.getElementById('payOtp').style.display = 'none';
     document.getElementById('paySummary').style.display = 'none';
     document.getElementById('payDone').style.display = 'block';
@@ -1726,7 +1747,7 @@ function waShare(){
   const txt = 'NEW ORDER (COD) \u2014 ' + SHOPNAME + '\n\n' + lines +
     '\n\nItems: Rs.' + paySub + '\nDelivery: Rs.40\n*Total: Rs.' + (paySub + 40) + '*' +
     '\nPayment: Cash on Delivery\n\n' + addrBlock(a) +
-    '\nETA: ' + new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'}) + '\n' + location.origin;
+    '\nETA: ' + new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}) + '\n' + location.origin;
   window.open('https://wa.me/__WANUM__?text=' + encodeURIComponent(txt), '_blank');
 }
 function saveAddr(){
@@ -1869,7 +1890,7 @@ function sendBuy(name, price){
   postOrder([{name:name, price:price, qty:1}], price, a);
   const txt = 'NEW ORDER — ' + SHOPNAME + '\n\n1) ' + name + ' — Rs.' + price + ' x1 = Rs.' + price +
     '\n*Total: Rs.' + price + '*\n\n' + addrBlock(a) +
-    '\n*Date: ' + new Date().toLocaleString() + '*\n' + location.origin;
+    '\n*Date: ' + new Date().toLocaleString('en-IN', {timeZone:'Asia/Kolkata'}) + '*\n' + location.origin;
   window.open('https://wa.me/__WANUM__?text=' + encodeURIComponent(txt), '_blank');
 }
 function goCheckout(){
@@ -1892,7 +1913,7 @@ function sendCart(){
   const lines = c.map((it,i)=>(i+1)+') '+it.name+' — Rs.'+it.price+' x '+it.qty+' = Rs.'+(it.price*it.qty));
   const txt = 'NEW ORDER — ' + SHOPNAME + '\n\n' + lines.join('\n') +
     '\n\n*Total: Rs.' + total + '*\n\n' + addrBlock(a) +
-    '\n*Date: ' + new Date().toLocaleString() + '*\n' + location.origin;
+    '\n*Date: ' + new Date().toLocaleString('en-IN', {timeZone:'Asia/Kolkata'}) + '*\n' + location.origin;
   window.open('https://wa.me/__WANUM__?text=' + encodeURIComponent(txt), '_blank');
 }
 function renderDeliver(){
@@ -1905,6 +1926,20 @@ function renderDeliver(){
 function openLb(src){ const lb = document.getElementById('lb'); if(!lb) return; document.getElementById('lbimg').src = src; if(!lb.classList.contains('open')){ try{ history.pushState({lb:1}, ''); }catch(e){} } lb.classList.add('open'); }
 function closeLb(){ const lb = document.getElementById('lb'); if(!lb || !lb.classList.contains('open')) return; if(history.state && history.state.lb){ history.back(); } else { lb.classList.remove('open'); } }
 window.addEventListener('popstate', function(){ const lb = document.getElementById('lb'); if(lb && lb.classList.contains('open')) lb.classList.remove('open'); });
+function openCancel(){ var b=document.getElementById('cxlBox'); if(b){ b.style.display='flex'; } }
+function closeCancel(){ var b=document.getElementById('cxlBox'); if(b){ b.style.display='none'; } }
+function submitCancel(){
+  var r=document.querySelector('input[name=cxlR]:checked');
+  var e=document.getElementById('cxlErr');
+  if(!r){ if(e){ e.style.display='block'; e.textContent='Ek reason choose karo'; } return; }
+  var c=(document.getElementById('cxlC')||{}).value || '';
+  var b=document.getElementById('cxlGo');
+  if(b){ b.disabled=true; b.textContent='Cancel ho raha hai...'; }
+  fetch(location.pathname+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:r.value,comment:c.trim()})})
+  .then(function(x){ return x.json(); })
+  .then(function(j){ if(j.ok){ location.reload(); return; } if(b){ b.disabled=false; b.textContent='Submit & Cancel'; } if(e){ e.style.display='block'; e.textContent=(j&&j.err)||'Cancel fail - try again'; } })
+  .catch(function(){ if(b){ b.disabled=false; b.textContent='Submit & Cancel'; } if(e){ e.style.display='block'; e.textContent='Network error - try again'; } });
+}
 function pickP(el){
   const main = document.getElementById('pmain'); if(!main) return;
   main.src = el.src;
@@ -2402,7 +2437,7 @@ def r_admin_users():
             rid = str(u.get("id") or u.get("_id"))
             ca = u.get("created_at")
             try:
-                cstr = ca.strftime("%d %b %Y") if ca else "—"
+                cstr = fmt_ist(ca, "%d %b %Y") if ca else "—"
             except Exception:
                 cstr = "—"
             rows.append({"rid": rid, "name": u.get("name", ""),
@@ -2600,6 +2635,7 @@ AORDERS = """
     <option value="shipped" {{ 'selected' if o.status=='shipped' else '' }}>&#128666; Shipped</option>
     <option value="out" {{ 'selected' if o.status=='out' else '' }}>&#128665; Out For Delivery</option>
     <option value="delivered" {{ 'selected' if o.status=='delivered' else '' }}>&#128230; Delivered</option>
+    <option value="cancelled" {{ 'selected' if o.status=='cancelled' else '' }}>&#10060; Cancelled</option>
    </select>
    <button type="submit" style="background:#1565c0;color:#fff;padding:9px 16px;border:0;border-radius:8px;font-weight:bold;cursor:pointer;font-family:inherit">Status Update &#10003;</button>
   </form>
@@ -2621,7 +2657,7 @@ def r_admin_orders():
         rows = list(d.orders.find().sort("created_at", -1).limit(200))
         users = {u.get("id"): u for u in d.users.find()}
         labels = {"confirmed": "&#9989; Order Confirmed", "shipped": "&#128666; Shipped",
-                  "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered"}
+                  "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered", "cancelled": "&#10060; Cancelled"}
         orders = []
         for o in rows:
             st = str(o.get("status") or "confirmed")
@@ -2632,7 +2668,7 @@ def r_admin_orders():
             tl_s = " &#8594; ".join(tl) if tl else "confirmed"
             created = o.get("created_at")
             try:
-                date_s = created.strftime("%d %b %Y, %I:%M %p")
+                date_s = fmt_ist(created, "%d %b %Y, %I:%M %p")
             except Exception:
                 date_s = "—"
             a = o.get("address") or {}
@@ -2652,7 +2688,7 @@ def r_admin_orders():
                 "pin": a.get("pin", ""), "district": a.get("district", ""),
                 "state": a.get("state", ""),
                 "status": st, "status_label": labels.get(st, st),
-                "chip_bg": "#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd",
+                "chip_bg": "#fdecea" if st == "cancelled" else ("#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd"),
                 "tl": tl_s})
         html = render_template_string(
             chrome(AORDERS, title="User Orders", user=current_user()),
@@ -2671,7 +2707,7 @@ def r_admin_orderstatus():
         return redirect("/admin")
     oid = (request.form.get("id") or "").strip()
     st = request.form.get("status") or ""
-    if st not in ("confirmed", "shipped", "out", "delivered"):
+    if st not in ("confirmed", "shipped", "out", "delivered", "cancelled"):
         return redirect("/admin/orders?err=" + re.sub(r"\s+", "+", "Status galat hai"))
     try:
         d = db()
@@ -3050,9 +3086,13 @@ ORDERD = """
  <a class="backlnk" href="/orders">&#8592; My Orders</a>
  <div class="odcard" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
   <div><b>#{{ o.oid }}</b><div style="color:#888;font-size:13px">Placed: {{ o.date }}</div></div>
-  <span class="odchip">{{ {'confirmed':'&#9989; Order Confirmed','shipped':'&#128666; Shipped','out':'&#128665; Out For Delivery','delivered':'&#128230; Delivered'}.get(o.status, o.status) }}</span>
+  <span class="odchip" style="{{ 'background:#fdecea;color:#c62828' if o.status=='cancelled' else '' }}">{{ {'confirmed':'&#9989; Order Confirmed','shipped':'&#128666; Shipped','out':'&#128665; Out For Delivery','delivered':'&#128230; Delivered','cancelled':'&#10060; Cancelled'}.get(o.status, o.status) }}</span>
  </div>
+{% if o.status == 'cancelled' %}
+ <div class="odeta" style="background:linear-gradient(135deg,#b71c1c,#e53935);box-shadow:0 4px14px rgba(183,28,28,.3)">&#10060; Order Cancelled<div style="font-size:13.5px;font-weight:400;margin-top:5px;opacity:.95">{{ o.cancel_reason }}</div>{% if o.cancel_comment %}<div style="font-size:13px;font-weight:400;opacity:.9;margin-top:3px">{{ o.cancel_comment }}</div>{% endif %}</div>
+{% else %}
  <div class="odeta">&#128230; Delivery by <b>{{ o.eta }}</b></div>
+{% endif %}
  <div class="odcard">
   <b style="font-size:15px">Order Items</b>
   {% for it in o.prods %}
@@ -3077,6 +3117,15 @@ ORDERD = """
   <b style="font-size:15px">Delivery Address</b>
   <div class="odpr" style="margin-top:6px">{{ o.address }}</div>
  </div>
+{% if o.status == 'cancelled' %}
+ <div class="odcard">
+  <b style="font-size:15px">Order Status</b>
+  <div style="margin-top:10px;color:#c62828;font-weight:800;font-size:15px">&#10060; Cancelled</div>
+  <div class="odpr" style="margin-top:6px">Karan: {{ o.cancel_reason }}</div>
+  {% if o.cancel_comment %}<div class="odpr">Comment: {{ o.cancel_comment }}</div>{% endif %}
+  <div class="odpr" style="color:#999">Cancelled on: {{ o.cancelled_at }}</div>
+ </div>
+{% else %}
  <div class="odcard">
   <b style="font-size:15px">Order Status</b>
   <ul class="tl" style="margin-top:12px">
@@ -3086,6 +3135,30 @@ ORDERD = """
   {% endfor %}
   </ul>
  </div>
+{% endif %}
+{% if o.status in ('confirmed', 'shipped') %}
+ <div class="odcard" style="text-align:center">
+  <button type="button" onclick="openCancel()" style="width:100%;padding:13px;border-radius:12px;border:2px solid #c62828;background:#fff;color:#c62828;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit">&#10060; Cancel Order</button>
+  <div style="font-size:12.5px;color:#999;margin-top:7px">Out for Delivery se pehle tak cancel kar sakte ho</div>
+ </div>
+ <div id="cxlBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:400;align-items:center;justify-content:center;padding:16px">
+  <div style="background:#fff;border-radius:16px;max-width:430px;width:100%;max-height:86vh;overflow:auto;padding:20px 18px;text-align:left">
+   <b style="font-size:17px">Order Cancel karein</b>
+   <p style="font-size:13.5px;color:#777;margin:6px 0 12px">Kyun cancel kar rahe ho? Reason choose karo aur comment me jo likhna hai wo likho.</p>
+   <div id="cxlErr" style="display:none;background:#fdecea;color:#c62828;border:1px solid #ef9a9a;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px"></div>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Ordered by mistake" style="margin-top:3px"> <span>Ordered by mistake &mdash; galti se order ho gaya</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Found better price" style="margin-top:3px"> <span>Found better price &mdash; kahin aur sasta mila</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Delivery too late" style="margin-top:3px"> <span>Delivery bahut late &mdash; abhi nahi chahiye</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Wrong item or quantity" style="margin-top:3px"> <span>Galat item/quantity &mdash; order me galti hai</span></label>
+   <label style="display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border:1.5px solid #e0e0e0;border-radius:10px;margin-bottom:8px;font-size:14px;cursor:pointer"><input type="radio" name="cxlR" value="Changed my mind" style="margin-top:3px"> <span>Man badal gaya &mdash; change of mind</span></label>
+   <textarea id="cxlC" rows="3" placeholder="Comment (optional): jo bhi likhna hai kis karan se cancel kar rahe ho..." style="width:100%;border:1.5px solid #ddd;border-radius:10px;padding:10px;font-family:inherit;font-size:14px;margin-top:8px;box-sizing:border-box"></textarea>
+   <div style="display:flex;gap:10px;margin-top:14px">
+    <button type="button" onclick="closeCancel()" style="flex:1;padding:12px;border-radius:12px;border:1.5px solid #ccc;background:#fff;font-weight:700;cursor:pointer;font-family:inherit">Wapas</button>
+    <button type="button" id="cxlGo" onclick="submitCancel()" style="flex:1.4;padding:12px;border-radius:12px;border:none;background:#c62828;color:#fff;font-weight:800;cursor:pointer;font-family:inherit">Submit &amp; Cancel</button>
+   </div>
+  </div>
+ </div>
+{% endif %}
 </div>
 """
 
@@ -3129,7 +3202,7 @@ def r_order_detail(oid):
     created = o.get("created_at")
     if not isinstance(created, dt.datetime):
         try:
-            created = dt.datetime.fromtimestamp(int(created or 0))
+            created = dt.datetime.fromtimestamp(int(created or 0), dt.timezone.utc).replace(tzinfo=None)
         except Exception:
             created = dt.datetime.utcnow()
     tl_map = {}
@@ -3142,11 +3215,11 @@ def r_order_detail(oid):
     for i_s, (sk, sl) in enumerate(ORDER_STEPS):
         tt = tl_map.get(sk)
         if isinstance(tt, dt.datetime):
-            ts = tt.strftime("%d %b %Y")
+            ts = fmt_ist(tt, "%d %b %Y")
         else:
             ts = ""
         steps.append({"label": sl, "done": i_s <= cur_idx, "date": ts})
-    _eta = created + dt.timedelta(days=ETA_DAYS)
+    _eta = to_ist(created) + dt.timedelta(days=ETA_DAYS)
     eta_s = f"{_eta.day} {_eta.strftime('%B %Y')}"
     ad = o.get("address") or {}
     if isinstance(ad, dict):
@@ -3156,14 +3229,59 @@ def r_order_detail(oid):
         addr_s = str(ad)
     sub_v = o.get("subtotal")
     v = {"oid": (str(o.get("oid12") or "") or str(o.get("id") or o.get("_id") or "")[:8]),
-         "date": created.strftime("%d %b %Y"),
+         "date": fmt_ist(created, "%d %b %Y"),
          "status": cur, "prods": prods,
          "subtotal": int(sub_v) if sub_v is not None else None,
          "delivery": int(o.get("delivery")) if o.get("delivery") is not None else DELIVERY_FEE,
          "total": int(o.get("total") or 0),
          "payment": "COD" if str(o.get("payment") or "cod").lower() == "cod" else str(o.get("payment")),
-         "address": addr_s, "eta": eta_s, "steps": steps}
+         "address": addr_s, "eta": eta_s, "steps": steps,
+         "cancel_reason": str(o.get("cancel_reason") or ""),
+         "cancel_comment": str(o.get("cancel_comment") or ""),
+         "cancelled_at": fmt_ist(o.get("cancelled_at"), "%d %b %Y, %I:%M %p")}
     return render_template_string(chrome(ORDERD, title="Order Details", user=user), o=v)
+
+
+@app.post("/order/<oid>/cancel")
+def r_order_cancel(oid):
+    user = current_user()
+    if not user:
+        return {"ok": 0, "err": "Login zaroori hai"}, 401
+    try:
+        o = db().orders.find_one({"$or": [{"id": str(oid)}, {"_id": str(oid)}]})
+    except Exception:
+        o = None
+    if not o:
+        return {"ok": 0, "err": "Order nahi mili"}
+    okown = str(o.get("uid", "")) == str(user.get("id", ""))
+    if not okown:
+        up = str(user.get("phone") or "")
+        op = str(o.get("phone") or "")
+        okown = bool(up) and up == op
+    if not okown:
+        return {"ok": 0, "err": "Ye order aapka nahi hai"}
+    st = str(o.get("status") or "confirmed")
+    if st not in ("placed", "confirmed", "shipped"):
+        return {"ok": 0, "err": "Ab cancel nahi ho sakta - Out for Delivery ke baad cancel band hai"}
+    j = request.get_json(force=True, silent=True) or {}
+    reason = str(j.get("reason") or "").strip()[:160]
+    comment = str(j.get("comment") or "").strip()[:500]
+    if not reason:
+        return {"ok": 0, "err": "Reason choose karo"}
+    now = dt.datetime.utcnow()
+    upd = {"status": "cancelled", "cancel_reason": reason,
+           "cancel_comment": comment, "cancelled_at": now}
+    tl = [t for t in (o.get("timeline") or []) if isinstance(t, dict)]
+    if not any(t.get("s") == "cancelled" for t in tl):
+        tl.append({"s": "cancelled", "t": now})
+    upd["timeline"] = tl
+    try:
+        db().orders.update_one({"_id": o["_id"]}, {"$set": upd})
+    except Exception as e:
+        print("order_cancel:", repr(e))
+        return {"ok": 0, "err": "Server busy - try again"}
+    return {"ok": 1}
+
 
 
 
@@ -3299,7 +3417,7 @@ def r_orders():
             a = o.get("address") or {}
             created = o.get("created_at")
             try:
-                date_s = created.strftime("%d %b %Y, %I:%M %p")
+                date_s = fmt_ist(created, "%d %b %Y, %I:%M %p")
             except Exception:
                 date_s = ""
             st = str(o.get("status") or "confirmed")
@@ -3317,12 +3435,12 @@ def r_orders():
             for i_s, (sk, sl) in enumerate(ORDER_STEPS):
                 tt = tl_map.get(sk)
                 try:
-                    ts = tt.strftime("%d %b %Y") if tt else ""
+                    ts = fmt_ist(tt, "%d %b %Y") if tt else ""
                 except Exception:
                     ts = ""
                 steps.append({"key": sk, "label": sl, "done": i_s <= cur_idx, "date": ts})
             try:
-                _eta = created + dt.timedelta(days=ETA_DAYS)
+                _eta = to_ist(created) + dt.timedelta(days=ETA_DAYS)
                 eta_s = f"{_eta.day} {_eta.strftime('%B %Y')}"
             except Exception:
                 eta_s = ""
@@ -3668,6 +3786,7 @@ SORDERS = """
     <option value="shipped" {{ 'selected' if o.status=='shipped' else '' }}>&#128666; Shipped</option>
     <option value="out" {{ 'selected' if o.status=='out' else '' }}>&#128665; Out For Delivery</option>
     <option value="delivered" {{ 'selected' if o.status=='delivered' else '' }}>&#128230; Delivered</option>
+    <option value="cancelled" {{ 'selected' if o.status=='cancelled' else '' }}>&#10060; Cancelled</option>
    </select>
    <button type="submit" style="background:#1565c0;color:#fff;padding:9px 16px;border:0;border-radius:8px;font-weight:bold;cursor:pointer;font-family:inherit">Status Update &#10003;</button>
   </form>
@@ -3792,7 +3911,7 @@ def r_store_orders():
         own_pids = {str(p.get("id") or "") for p in d.products.find({"store_id": s["_id"]}, {"id": 1})}
         rows = list(d.orders.find({"stores": s["_id"]}).sort("created_at", -1).limit(200))
         labels = {"confirmed": "&#9989; Order Confirmed", "shipped": "&#128666; Shipped",
-                  "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered"}
+                  "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered", "cancelled": "&#10060; Cancelled"}
         orders = []
         for o in rows:
             st = str(o.get("status") or "confirmed")
@@ -3802,7 +3921,7 @@ def r_store_orders():
             tl_s = " &#8594; ".join(tl) if tl else "confirmed"
             created = o.get("created_at")
             try:
-                date_s = created.strftime("%d %b %Y, %I:%M %p")
+                date_s = fmt_ist(created, "%d %b %Y, %I:%M %p")
             except Exception:
                 date_s = "—"
             a = o.get("address") or {}
@@ -3826,7 +3945,7 @@ def r_store_orders():
                 "pin": a.get("pin", ""), "district": a.get("district", ""),
                 "state": a.get("state", ""),
                 "status": st, "status_label": labels.get(st, st),
-                "chip_bg": "#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd",
+                "chip_bg": "#fdecea" if st == "cancelled" else ("#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd"),
                 "tl": tl_s})
         html = render_template_string(
             chrome(ADMIN_CSS + SORDERS, title="Store Orders", user=current_user()),
@@ -3846,7 +3965,7 @@ def r_store_orderstatus():
         return redirect("/store/login")
     oid = (request.form.get("id") or "").strip()
     st = request.form.get("status") or ""
-    if st not in ("confirmed", "shipped", "out", "delivered"):
+    if st not in ("confirmed", "shipped", "out", "delivered", "cancelled"):
         return redirect("/store/orders?err=" + re.sub(r"\s+", "+", "Status galat hai"))
     try:
         d = db()
@@ -3982,6 +4101,7 @@ ATRACK = """
     <option value="shipped" {{ 'selected' if v.status=='shipped' else '' }}>&#128666; Shipped</option>
     <option value="out" {{ 'selected' if v.status=='out' else '' }}>&#128665; Out For Delivery</option>
     <option value="delivered" {{ 'selected' if v.status=='delivered' else '' }}>&#128230; Delivered</option>
+    <option value="cancelled" {{ 'selected' if v.status=='cancelled' else '' }}>&#10060; Cancelled</option>
    </select>
    <button type="submit" style="background:#1565c0;color:#fff;padding:10px 18px;border:0;border-radius:8px;font-weight:bold;cursor:pointer;font-family:inherit">Status Update &#10003;</button>
   </form>
@@ -4021,12 +4141,12 @@ def r_admin_track():
             if st == "placed":
                 st = "confirmed"
             labels = {"confirmed": "&#9989; Order Confirmed", "shipped": "&#128666; Shipped",
-                      "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered"}
+                      "out": "&#128665; Out For Delivery", "delivered": "&#128230; Delivered", "cancelled": "&#10060; Cancelled"}
             tl = [t.get("s", "") for t in (order.get("timeline") or []) if isinstance(t, dict)]
             tl_s = " &#8594; ".join(tl) if tl else "confirmed"
             created = order.get("created_at")
             try:
-                date_s = created.strftime("%d %b %Y, %I:%M %p")
+                date_s = fmt_ist(created, "%d %b %Y, %I:%M %p")
             except Exception:
                 date_s = "—"
             a = order.get("address") or {}
@@ -4062,7 +4182,7 @@ def r_admin_track():
             v = {"oid": str(order.get("oid12") or order.get("id") or "")[:12],
                  "rid": str(order.get("id") or order.get("_id")),
                  "date": date_s, "status": st, "status_label": labels.get(st, st),
-                 "chip_bg": "#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd",
+                 "chip_bg": "#fdecea" if st == "cancelled" else ("#e8f5e9" if st in ("confirmed", "delivered") else "#e3f2fd"),
                  "tl": tl_s, "uname": order.get("uname") or "—",
                  "uemail": order.get("uemail") or "—",
                  "phone": order.get("phone") or a.get("phone") or "—",
@@ -4169,7 +4289,7 @@ CHECKJS = r"""
   var el;
   el = document.getElementById('coSub'); if(el) el.textContent = '\u20b9'+sub;
   el = document.getElementById('coTot'); if(el) el.textContent = '\u20b9'+(sub+40);
-  el = document.getElementById('coEta'); if(el) el.textContent = new Date(Date.now()+5*86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
+  el = document.getElementById('coEta'); if(el) el.textContent = new Date(Date.now()+5*86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
   window._paintAddr = function(){
     var a = readAddr() || {};
     var l2 = document.getElementById('addrL2'), l3 = document.getElementById('addrL3');
