@@ -4105,7 +4105,7 @@ CHECKOUT = """
  <h3 style="font-size:17px;margin:20px 0 10px">Payment Option choose karo</h3>
  <div style="border:1.5px solid #e0e0e0;border-radius:12px;padding:14px;display:flex;gap:12px;align-items:center;opacity:.75;background:#fafafa">
   <span style="font-size:18px">&#128179;</span>
-  <div style="flex:1"><b style="font-size:15px">Online Payment (UPI / Card)</b><div style="font-size:13px;color:#888">Jald aa raha hai — abhi unavailable</div></span>
+  <div style="flex:1"><b style="font-size:15px">Online Payment (UPI / Card)</b><div style="font-size:13px;color:#888">Jald aa raha hai — abhi unavailable</div></div>
   <input type="radio" disabled>
  </div>
  <div style="border:2px solid #2e7d32;border-radius:12px;padding:14px;display:flex;gap:12px;align-items:center;margin-top:10px;background:#e8f5e9">
