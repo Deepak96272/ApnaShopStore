@@ -1443,7 +1443,7 @@ MODAL = """
    <div class="payrow"><span>Items total</span><b id="paySub">&#8377;0</b></div>
    <div class="payrow"><span>Delivery Charge</span><b id="payDel">&#8377;40</b></div>
    <div class="payrow total"><span>Total Payable</span><b id="payTot">&#8377;0</b></div>
-   <div class="payeta">&#128230; Delivery by <b id="payEta">&mdash;</b> (order ke5 din ke andar)</div>
+   <div class="payeta">&#128230; Delivery by <b id="payEta">&mdash;</b></div>
    <div class="payaddr" id="payAddr"></div>
    <h3 style="font-size:15.5px;margin:14px 0 8px">Payment Option choose karo</h3>
    <label class="payopt disabled"><input type="radio" name="pm" disabled> <span>&#128179; Online Payment (UPI / Card)</span> <em>Jald aa raha hai — abhi unavailable</em></label>
@@ -1666,7 +1666,7 @@ function openPay(items, ptype){
   document.getElementById('paySub').textContent = '\u20b9' + paySub;
   document.getElementById('payTot').textContent = '\u20b9' + (paySub + 40);
   const eta = new Date(Date.now() + 5 * 86400000);
-  document.getElementById('payEta').textContent = eta.toLocaleDateString('en-GB');
+  document.getElementById('payEta').textContent = eta.toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
   const a = readAddr() || {};
   document.getElementById('payAddr').innerHTML = '&#128205; <b>' + esc(a.name || '') + '</b>, ' +
     esc(a.flat || '') + ', ' + esc(a.post || '') + ' &#8212; Pin ' + esc(a.pin || '') + ', ' +
@@ -1709,11 +1709,11 @@ function verifyOtp(){
   .then(r => r.json()).then(j => {
     if(!j.ok){ showOtpErr(j.err || 'Galat OTP — dobara try karo'); return; }
     if(payType === 'cart'){ writeCart([]); paintBadge(); }
-    const eta = new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB');
+    const eta = new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
     document.getElementById('doneTxt').innerHTML =
       'Order ID: <b>#' + esc(String(j.oid12 || '').slice(0, 12) || String(j.oid || '').slice(0, 8)) + '</b><br>' +
       'Payment: <b>Cash on Delivery</b><br>Total: <b>&#8377;' + (paySub + 40) + '</b>';
-    document.getElementById('doneEta').innerHTML = '&#128230; Delivery by <b>' + eta + '</b> &#8212; order ke5 din ke andar';
+    document.getElementById('doneEta').innerHTML = '&#128230; Delivery by <b>' + eta + '</b>';
     document.getElementById('doneDate').textContent = new Date().toLocaleDateString('en-GB');
     document.getElementById('payOtp').style.display = 'none';
     document.getElementById('paySummary').style.display = 'none';
@@ -1726,7 +1726,7 @@ function waShare(){
   const txt = 'NEW ORDER (COD) \u2014 ' + SHOPNAME + '\n\n' + lines +
     '\n\nItems: Rs.' + paySub + '\nDelivery: Rs.40\n*Total: Rs.' + (paySub + 40) + '*' +
     '\nPayment: Cash on Delivery\n\n' + addrBlock(a) +
-    '\nETA: ' + new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB') + '\n' + location.origin;
+    '\nETA: ' + new Date(Date.now() + 5 * 86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'}) + '\n' + location.origin;
   window.open('https://wa.me/__WANUM__?text=' + encodeURIComponent(txt), '_blank');
 }
 function saveAddr(){
@@ -3040,7 +3040,8 @@ ORDERD = """
 .odimgph{display:flex;align-items:center;justify-content:center;font-size:26px}
 .odnm{font-weight:700;font-size:14.5px;color:#222}
 .odpr{color:#666;font-size:13.5px;margin-top:3px}
-.odeta{background:#e8f4ff;border:1px solid #bfe0ff;border-radius:12px;padding:12px 14px;font-size:15px;color:#0b5394;margin-bottom:14px}
+.odeta{background:linear-gradient(135deg,#0d47a1,#1976d2);border:none;border-radius:14px;padding:15px 17px;font-size:15.5px;color:#fff;box-shadow:0 4px14px rgba(13,71,161,.28);letter-spacing:.2px;margin-bottom:14px}
+.odeta b{font-size:17px;letter-spacing:.5px}
 .odchip{display:inline-block;padding:5px 12px;border-radius:14px;font-size:13px;font-weight:bold;background:#e8f5e9;color:#2e7d32}
 </style>
 <div class="wrap odwrap">
@@ -3049,7 +3050,7 @@ ORDERD = """
   <div><b>#{{ o.oid }}</b><div style="color:#888;font-size:13px">Placed: {{ o.date }}</div></div>
   <span class="odchip">{{ {'confirmed':'&#9989; Order Confirmed','shipped':'&#128666; Shipped','out':'&#128665; Out For Delivery','delivered':'&#128230; Delivered'}.get(o.status, o.status) }}</span>
  </div>
- <div class="odeta">&#128230; Delivery by <b>{{ o.eta }}</b> &#8212; order ke5 din ke andar</div>
+ <div class="odeta">&#128230; Delivery by <b>{{ o.eta }}</b></div>
  <div class="odcard">
   <b style="font-size:15px">Order Items</b>
   {% for it in o.prods %}
@@ -3143,7 +3144,8 @@ def r_order_detail(oid):
         else:
             ts = ""
         steps.append({"label": sl, "done": i_s <= cur_idx, "date": ts})
-    eta_s = (created + dt.timedelta(days=ETA_DAYS)).strftime("%d/%m/%Y")
+    _eta = created + dt.timedelta(days=ETA_DAYS)
+    eta_s = f"{_eta.day} {_eta.strftime('%B %Y')}"
     ad = o.get("address") or {}
     if isinstance(ad, dict):
         addr_s = ", ".join(str(ad.get(k, "")) for k in
@@ -3318,7 +3320,8 @@ def r_orders():
                     ts = ""
                 steps.append({"key": sk, "label": sl, "done": i_s <= cur_idx, "date": ts})
             try:
-                eta_s = (created + dt.timedelta(days=ETA_DAYS)).strftime("%d/%m/%Y")
+                _eta = created + dt.timedelta(days=ETA_DAYS)
+                eta_s = f"{_eta.day} {_eta.strftime('%B %Y')}"
             except Exception:
                 eta_s = ""
             sub_v = o.get("subtotal")
@@ -4089,7 +4092,7 @@ CHECKOUT = """
   <div style="border-top:1px dashed #ddd;margin-top:6px;padding-top:10px;display:flex;justify-content:space-between;font-size:17px"><b>Total Payable</b><b id="coTot">&#8377;0</b></div>
  </div>
 
- <div style="background:#e8f5e9;border:1px solid #a5d6a7;border-radius:10px;padding:12px 14px;margin-top:12px;font-size:14.5px;color:#1b5e20">&#128230; Delivery by <b id="coEta">—</b> <span style="color:#555">(order ke5 din ke andar)</span></div>
+ <div style="background:linear-gradient(135deg,#0d47a1,#1976d2);border:none;border-radius:14px;padding:15px 17px;margin-top:12px;font-size:15.5px;color:#fff;box-shadow:0 4px14px rgba(13,71,161,.28);letter-spacing:.2px">&#128230; Delivery by <b id="coEta" style="font-size:17px;letter-spacing:.5px">—</b></div>
 
  <!-- =====3 LINE ADDRESS BUTTON ===== -->
  <button type="button" id="addrBtn3" onclick="openAddr(null)"
@@ -4164,7 +4167,7 @@ CHECKJS = r"""
   var el;
   el = document.getElementById('coSub'); if(el) el.textContent = '\u20b9'+sub;
   el = document.getElementById('coTot'); if(el) el.textContent = '\u20b9'+(sub+40);
-  el = document.getElementById('coEta'); if(el) el.textContent = new Date(Date.now()+5*86400000).toLocaleDateString('en-GB');
+  el = document.getElementById('coEta'); if(el) el.textContent = new Date(Date.now()+5*86400000).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
   window._paintAddr = function(){
     var a = readAddr() || {};
     var l2 = document.getElementById('addrL2'), l3 = document.getElementById('addrL3');
