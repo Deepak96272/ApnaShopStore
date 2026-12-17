@@ -33,7 +33,7 @@ def gh_raw(name):
 
 
 # 1) project create (409 = pehle se hai, chalta hai)
-st, proj = api("POST", "/v9/projects", {"name": "web2apk", "framework": "other"})
+st, proj = api("POST", "/v9/projects", {"name": "web2apk"})
 print("project create:", st, proj.get("id") or proj.get("error") or proj.get("raw", "")[:200])
 if st >= 400 and st != 409:
     raise SystemExit("project create failed")
