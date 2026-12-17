@@ -14,7 +14,11 @@ def api(method, path, body=None):
         headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            return r.status, json.load(r)
+            b = r.read()
+            try:
+                return r.status, json.loads(b.decode() or "{}")
+            except Exception:
+                return r.status, {"raw": b.decode(errors="replace")[:200]}
     except urllib.error.HTTPError as e:
         try:
             return e.code, json.load(e)
