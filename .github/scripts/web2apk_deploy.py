@@ -44,20 +44,13 @@ env = [
     {"key": "GH_OWNER", "value": "Deepak96272", "target": ["production"], "type": "plain"},
     {"key": "GH_REPO", "value": "Web2Apk", "target": ["production"], "type": "plain"},
 ]
-st, r = api("POST", "/v9/projects/web2apk/env", env[0])
-if st >= 400:
-    # fallback: PUT array
-    st, r = api("PUT", "/v9/projects/web2apk/env", env)
-    print("env PUT:", st, str(r)[:200])
-else:
-    print("env[0] POST:", st)
-    for e in env[1:]:
-        st, r = api("POST", "/v9/projects/web2apk/env", e)
-        print("env", e["key"], "POST:", st, str(r)[:120] if st >= 400 else "ok")
+for e in env:
+    st, r = api("POST", "/v9/projects/web2apk/env", e)
+    print("env", e["key"], "POST:", st, "" if st < 400 else str(r)[:150])
 
 st, r = api("GET", "/v9/projects/web2apk/env")
-if st == 200:
-    print("env keys now:", sorted({e.get("key") for e in r}))
+items = r if isinstance(r, list) else ((r.get("env") or r.get("environments") or []) if isinstance(r, dict) else [])
+print("env keys now:", sorted({i.get("key") for i in items if isinstance(i, dict)}))
 
 # 3) files fetch (repo private -> raw + PAT)
 files = {}
